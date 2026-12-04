@@ -1,4 +1,5 @@
 import os
+import secrets
 import re
 import sqlite3
 import random
@@ -6,7 +7,9 @@ import time
 import requests
 import markdown as md
 import bleach
+from contextlib import closing
 from functools import wraps
+from dotenv import load_dotenv
 from io import BytesIO
 from datetime import datetime, timedelta
 from flask import Flask, render_template, request, redirect, url_for, session, send_file, flash, abort
@@ -23,15 +26,53 @@ from htmldocx import HtmlToDocx
 from xhtml2pdf import pisa
 from bs4 import BeautifulSoup
 
+load_dotenv()
 app = Flask(__name__)
-FLASK_SECRET_KEY = os.environ.get("FLASK_SECRET_KEY", "").strip()
-if not FLASK_SECRET_KEY:
-    raise RuntimeError("Configure a variável de ambiente FLASK_SECRET_KEY antes de iniciar o Professor IA.")
-app.secret_key = FLASK_SECRET_KEY
+app.secret_key = os.environ.get('FLASK_SECRET_KEY', '').strip()
+if not app.secret_key:
+    raise RuntimeError('Configure FLASK_SECRET_KEY antes de iniciar o Professor IA.')
+
+DATABASE_PATH = os.environ.get('DATABASE_PATH', 'database.db')
+app.config['SESSION_COOKIE_NAME'] = 'professor_ia_session'
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=30)
-app.config['SESSION_COOKIE_SECURE'] = True
+app.config['SESSION_COOKIE_SECURE'] = os.environ.get('SESSION_COOKIE_SECURE', '1') != '0'
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+
+@app.context_processor
+def injetar_token_csrf():
+    def csrf_token():
+        if '_csrf_token' not in session:
+            session['_csrf_token'] = secrets.token_urlsafe(32)
+        return session['_csrf_token']
+    return {'csrf_token': csrf_token}
+
+
+@app.before_request
+def verificar_csrf():
+    if request.method == 'POST':
+        esperado = session.get('_csrf_token')
+        recebido = request.form.get('_csrf_token', '')
+        if not esperado or not secrets.compare_digest(esperado.encode(), recebido.encode()):
+            abort(400, 'Formulário expirado. Recarregue a página e tente novamente.')
+
+
+@app.before_request
+def atualizar_conta_da_sessao():
+    if not session.get('logged_in'):
+        return
+    with closing(sqlite3.connect(DATABASE_PATH)) as conn:
+        conta = conn.execute(
+            "SELECT nome, escola, role, ativo FROM usuarios WHERE LOWER(email) = ?",
+            (session.get('user_email'),),
+        ).fetchone()
+    if not conta or not conta[3]:
+        session.clear()
+        return
+    for chave, valor in zip(('user_name', 'user_school', 'user_role'), conta[:3]):
+        if session.get(chave) != valor:
+            session[chave] = valor
+
 
 # 1. MAPEAMENTO DAS CHAVES DE IA
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -225,7 +266,7 @@ def sanitizar_html_seguro(html):
     )
     return limpo
 
-def obter_fallback_pedagogico(tipo_modulo, tema, erro_adicional=""):
+def obter_fallback_pedagogico(erro_adicional=""):
     sobrecarga = "503" in erro_adicional and ("UNAVAILABLE" in erro_adicional or "overloaded" in erro_adicional.lower() or "high demand" in erro_adicional.lower())
     limite_requisicoes = "429" in erro_adicional
     falha_conexao = "Falha de conexão física" in erro_adicional or "timed out" in erro_adicional.lower() or "timeout" in erro_adicional.lower()
@@ -237,14 +278,9 @@ def obter_fallback_pedagogico(tipo_modulo, tema, erro_adicional=""):
     elif falha_conexao:
         mensagem_principal = "O sistema não conseguiu estabelecer conexão com os servidores de IA a tempo (timeout de rede). Isso pode ser uma instabilidade temporária de rede — tente gerar novamente em alguns instantes."
     else:
-        mensagem_principal = "O sistema não conseguiu gerar o conteúdo com nenhum dos provedores de IA configurados. Certifique-se de que as variáveis <strong>GEMINI_API_KEY</strong> (e, se estiver usando, <strong>MISTRAL_API_KEY</strong>) estão configuradas corretamente no painel do Render."
+        mensagem_principal = "Não foi possível gerar o material. Tente novamente em instantes."
+    return mensagem_principal
 
-    return f"""
-    <h4><i class="fa-solid fa-graduation-cap text-primary me-2"></i> {tipo_modulo} (Modo de Segurança)</h4>
-    <p>{mensagem_principal}</p>
-    <p><strong>Tema enviado:</strong> {tema}</p>
-    {f'<p class="text-danger small"><strong>Detalhes do Erro:</strong> {erro_adicional}</p>' if erro_adicional else ''}
-    """
 
 def limpar_chave_gemini(chave_bruta):
     """Isola a chave de API do Gemini de qualquer formatação acidental
@@ -289,10 +325,6 @@ def executar_geracao_ia(**kwargs):
     telefone_escola = kwargs.get('telefone_escola', '')
     email_escola = kwargs.get('email_escola', '')
     observacoes = kwargs.get('observacoes', '')
-
-    if not GEMINI_API_KEY:
-        registrar_erro(tipo_modulo, usuario_email, "GEMINI_API_KEY ausente no painel do Render.", nivel='critico')
-        return obter_fallback_pedagogico(tipo_modulo, tema, "A variável GEMINI_API_KEY está ausente no painel do Render."), '', False
 
     # -----------------------------------------------------------------
     # EXTRAÇÃO CIRÚRGICA DA CHAVE COM REGEX (Ignora qualquer formatação de link)
@@ -521,7 +553,6 @@ def executar_geracao_ia(**kwargs):
             12. Referências (formato ABNT simplificado, incluindo BNCC e DCTMA; não invente autores)
             """
         elif tipo_modulo == 'Alfabetização e Reforço de Leitura':
-            nome_aluno = kwargs.get('nome_aluno', '').strip()
             nivel_leitura = kwargs.get('nivel_leitura', '')
             dificuldades_observadas = kwargs.get('dificuldades_observadas', '')
             focos_selecionados = kwargs.get('focos_alfabetizacao', []) or ['Consciência Fonológica (rimas, sons, sílabas)']
@@ -538,7 +569,7 @@ def executar_geracao_ia(**kwargs):
             Este é um plano de INTERVENÇÃO INDIVIDUALIZADA para um aluno com defasagem de leitura/escrita, não uma atividade de sala genérica.
 
             DADOS DO ALUNO:
-            - Nome (se informado): {nome_aluno or 'não identificado — trate de forma genérica como "o(a) aluno(a)"'}
+            - Refira-se à pessoa como "o(a) estudante", sem inventar identificação.
             - Ano/Série atual: {ano}
             - Nível de leitura/escrita diagnosticado pelo professor: {nivel_leitura or 'não informado — infira um nível plausível a partir das dificuldades descritas'}
             - Dificuldades observadas pelo professor: {dificuldades_observadas or 'não detalhadas — baseie-se no nível informado'}
@@ -587,7 +618,7 @@ def executar_geracao_ia(**kwargs):
     # as tentativas, o sistema cai para o próximo da lista — incluindo, por último,
     # o Mistral como reforço gratuito extra — antes de exibir o Modo de Segurança.
     payload_gemini = {"contents": [{"parts": [{"text": prompt}]}]}
-    headers_gemini = {'Content-Type': 'application/json'}
+    headers_gemini = {'Content-Type': 'application/json', 'x-goog-api-key': chave_limpa}
 
     mistral_chave_limpa = MISTRAL_API_KEY.replace("[", "").replace("]", "").replace("'", "").replace('"', "").strip()
     payload_mistral = {
@@ -608,13 +639,13 @@ def executar_geracao_ia(**kwargs):
     PROVEDORES_EM_CASCATA = [
         {
             "nome": "gemini-3.5-flash",
-            "url": f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key={chave_limpa}",
+            "url": f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent",
             "headers": headers_gemini, "payload": payload_gemini,
             "extrair": _extrair_texto_gemini, "ativo": bool(chave_limpa),
         },
         {
             "nome": "gemini-2.5-flash-lite",
-            "url": f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key={chave_limpa}",
+            "url": f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent",
             "headers": headers_gemini, "payload": payload_gemini,
             "extrair": _extrair_texto_gemini, "ativo": bool(chave_limpa),
         },
@@ -627,17 +658,21 @@ def executar_geracao_ia(**kwargs):
     ]
 
     MAX_TENTATIVAS_POR_PROVEDOR = 2
-    ultimo_erro = ""
+    prazo = time.monotonic() + 100
+    ultimo_erro = "Nenhum provedor de IA configurado."
 
     for provedor in PROVEDORES_EM_CASCATA:
         if not provedor["ativo"]:
             continue  # chave não configurada para este provedor -> pula direto para o próximo
 
         for tentativa in range(1, MAX_TENTATIVAS_POR_PROVEDOR + 1):
+            tempo_restante = prazo - time.monotonic()
+            if tempo_restante <= 2:
+                break
             _inicio_requisicao = time.time()
             try:
                 response = requests.post(
-                    provedor["url"], headers=provedor["headers"], json=provedor["payload"], timeout=60
+                    provedor["url"], headers=provedor["headers"], json=provedor["payload"], timeout=(5, min(35, tempo_restante - 2))
                 )
                 _duracao_ms = int((time.time() - _inicio_requisicao) * 1000)
 
@@ -656,12 +691,10 @@ def executar_geracao_ia(**kwargs):
                             tokens_saida = resultado['usage'].get('completion_tokens')
                     except Exception:
                         pass
-                    registrar_requisicao_ia(tipo_modulo, provedor['nome'], True, _duracao_ms, tokens_entrada, tokens_saida)
 
                     texto_gerado = provedor["extrair"](resultado)
                     texto_gerado = texto_gerado.replace("```html", "").replace("```", "").strip()
                     texto_gerado = sanitizar_saida_html(texto_gerado)
-                    texto_gerado = sanitizar_html_seguro(texto_gerado)
                     # Substitui o marcador pelo texto oficial fixo das Competências Gerais da Educação Básica
                     if '<!--COMPETENCIAS_GERAIS_AQUI-->' in texto_gerado:
                         texto_gerado = texto_gerado.replace('<!--COMPETENCIAS_GERAIS_AQUI-->', montar_html_competencias_gerais())
@@ -672,10 +705,15 @@ def executar_geracao_ia(**kwargs):
                             parte_prova, parte_info = texto_gerado.split('<!--INFO_PEDAGOGICA-->', 1)
                         else:
                             parte_prova, parte_info = texto_gerado, ''
-                        texto_gerado, gabarito_extraido = montar_prova_duas_colunas(parte_prova)
+                        texto_gerado, gabarito_extraido = montar_prova_duas_colunas(sanitizar_html_seguro(parte_prova))
                         bloco_gabarito_tela = f'<div class="gabarito-tela">{gabarito_extraido}</div>' if gabarito_extraido else ''
-                        info_pedagogica = (bloco_gabarito_tela + parte_info.strip()).strip()
+                        info_pedagogica = bloco_gabarito_tela + sanitizar_html_seguro(parte_info.strip())
+                    else:
+                        texto_gerado = sanitizar_html_seguro(texto_gerado)
+                    if not texto_gerado.strip():
+                        raise ValueError('Resposta sem conteúdo utilizável')
 
+                    registrar_requisicao_ia(tipo_modulo, provedor['nome'], True, _duracao_ms, tokens_entrada, tokens_saida)
                     return texto_gerado, info_pedagogica, True
 
                 registrar_requisicao_ia(tipo_modulo, provedor['nome'], False, _duracao_ms)
@@ -683,7 +721,7 @@ def executar_geracao_ia(**kwargs):
                 # Erros temporários: sobrecarga (503) ou limite de requisições (429).
                 # Tenta de novo no mesmo provedor com backoff progressivo antes de trocar.
                 if response.status_code in (503, 429):
-                    ultimo_erro = f"Código {response.status_code} - Provedor {provedor['nome']} - Resposta: {response.text}"
+                    ultimo_erro = f"Código {response.status_code} - Provedor {provedor['nome']}"
                     if tentativa < MAX_TENTATIVAS_POR_PROVEDOR:
                         time.sleep(2 * tentativa)
                         continue
@@ -691,20 +729,20 @@ def executar_geracao_ia(**kwargs):
 
                 # Erro definitivo (ex.: 400, 404) — não adianta insistir neste provedor,
                 # mas ainda vale tentar o próximo da cascata, caso exista.
-                ultimo_erro = f"Código {response.status_code} - Provedor {provedor['nome']} - Resposta: {response.text}"
+                ultimo_erro = f"Código {response.status_code} - Provedor {provedor['nome']}"
                 break
 
             except Exception as e:
                 _duracao_ms = int((time.time() - _inicio_requisicao) * 1000)
                 registrar_requisicao_ia(tipo_modulo, provedor['nome'], False, _duracao_ms)
-                ultimo_erro = f"Falha de conexão física - Provedor {provedor['nome']}: {str(e)}"
+                ultimo_erro = f"Falha de conexão física - Provedor {provedor['nome']}: {type(e).__name__}"
                 if tentativa < MAX_TENTATIVAS_POR_PROVEDOR:
                     time.sleep(2 * tentativa)
                     continue
                 break  # esgotou tentativas neste provedor -> tenta o próximo da cascata
 
     registrar_erro(tipo_modulo, usuario_email, ultimo_erro + " (cascata de provedores esgotada)", nivel='atencao')
-    return obter_fallback_pedagogico(tipo_modulo, tema, ultimo_erro + " (cascata de provedores esgotada)"), '', False
+    return obter_fallback_pedagogico(ultimo_erro), '', False
 
 # =====================================================================
 # EXPORTAÇÃO — DOCX e PDF (preservando cabeçalhos, tabelas, listas, negrito)
@@ -887,7 +925,7 @@ def gerar_pdf(titulo, escola, professor, html_conteudo, tipo_modulo='', discipli
 # INICIALIZAÇÃO DO BANCO DE DADOS (SQLite)
 # =====================================================================
 def init_db():
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS usuarios (
@@ -973,6 +1011,19 @@ def init_db():
     cursor.execute("UPDATE usuarios SET created_at = ? WHERE created_at IS NULL OR created_at = ''", (agora,))
     cursor.execute("UPDATE usuarios SET updated_at = ? WHERE updated_at IS NULL OR updated_at = ''", (agora,))
 
+    # 3. Migração de senhas em texto puro para hash seguro (werkzeug/pbkdf2).
+    #    Identifica linhas cuja senha ainda NÃO está em formato de hash
+    #    (hashes do werkzeug sempre começam com "pbkdf2:" ou "scrypt:") e
+    #    converte em texto para hash, sem exigir que o professor troque a
+    #    senha ou faça novo cadastro.
+    cursor.execute("SELECT id, senha FROM usuarios")
+    for usuario_id, senha_atual in cursor.fetchall():
+        if senha_atual and not (senha_atual.startswith('pbkdf2:') or senha_atual.startswith('scrypt:')):
+            cursor.execute(
+                "UPDATE usuarios SET senha = ? WHERE id = ?",
+                (generate_password_hash(senha_atual), usuario_id)
+            )
+
     # Retira de circulação a conta semente antiga se ainda usar a senha pública
     # "123456". A conta é desativada e preservada para eventual recuperação manual.
     cursor.execute(
@@ -1045,7 +1096,7 @@ def init_db_dev():
     """Tabelas da Central de Desenvolvimento — separado de init_db() para deixar
     claro que são aditivas e específicas dessa área técnica, sem mexer no schema
     principal do sistema."""
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
 
     cursor.execute('''
@@ -1161,7 +1212,7 @@ FUNCIONALIDADES_CONTROLAVEIS['Biblioteca'] = 'Biblioteca'
 FUNCIONALIDADES_CONTROLAVEIS['Banco de Questões'] = 'Banco de Questões'
 
 def _semear_feature_toggles():
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute("SELECT chave FROM feature_toggles")
     existentes = {row[0] for row in cursor.fetchall()}
@@ -1182,7 +1233,7 @@ def funcionalidade_esta_ativa(nome_modulo):
     (retorna True) só em erro genuíno de banco — nunca queremos derrubar o
     sistema inteiro por causa de uma checagem de feature toggle."""
     try:
-        conn = sqlite3.connect('database.db')
+        conn = sqlite3.connect(DATABASE_PATH)
         cursor = conn.cursor()
         cursor.execute("SELECT ativo FROM feature_toggles WHERE chave = ?", (nome_modulo,))
         row = cursor.fetchone()
@@ -1196,7 +1247,7 @@ def funcionalidade_esta_ativa(nome_modulo):
 def obter_modulos_desativados():
     """Usado pelos templates para acinzentar módulos desligados no menu."""
     try:
-        conn = sqlite3.connect('database.db')
+        conn = sqlite3.connect(DATABASE_PATH)
         cursor = conn.cursor()
         cursor.execute("SELECT chave FROM feature_toggles WHERE ativo = 0")
         desativados = {row[0] for row in cursor.fetchall()}
@@ -1216,7 +1267,7 @@ FEATURE_FLAGS_PADRAO = {
 }
 
 def _semear_feature_flags():
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute("SELECT chave FROM feature_flags")
     existentes = {row[0] for row in cursor.fetchall()}
@@ -1239,7 +1290,7 @@ def usuario_tem_acesso_flag(chave_flag):
     """True se a flag não existir (feature normal, sem controle), ou se o
     usuário logado se enquadrar em algum público habilitado para ela."""
     try:
-        conn = sqlite3.connect('database.db')
+        conn = sqlite3.connect(DATABASE_PATH)
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
         cursor.execute("SELECT * FROM feature_flags WHERE chave = ?", (chave_flag,))
@@ -1256,7 +1307,7 @@ def usuario_tem_acesso_flag(chave_flag):
         if flag['habilitado_beta']:
             email = session.get('user_email', '')
             if email:
-                conn = sqlite3.connect('database.db')
+                conn = sqlite3.connect(DATABASE_PATH)
                 cursor = conn.cursor()
                 cursor.execute("SELECT beta_tester FROM usuarios WHERE email = ?", (email,))
                 row = cursor.fetchone()
@@ -1301,7 +1352,7 @@ def validar_prompt_template(template_texto, contexto_exemplo):
 
 def registrar_requisicao_ia(modulo, provedor, sucesso, duracao_ms, tokens_entrada=None, tokens_saida=None):
     try:
-        conn = sqlite3.connect('database.db')
+        conn = sqlite3.connect(DATABASE_PATH)
         cursor = conn.cursor()
         cursor.execute('''
             INSERT INTO ai_requisicoes (modulo, provedor, sucesso, duracao_ms, tokens_entrada, tokens_saida, criado_em)
@@ -1399,7 +1450,7 @@ ESTRUTURA OBRIGATÓRIA DO DOCUMENTO, NESTA ORDEM EXATA, cada uma como <h5 class=
 def obter_prompt_ativo(modulo_chave):
     """Busca o template ativo no banco. Se ainda não existir (primeira vez),
     semeia com o padrão de fábrica — nunca sobrescreve uma versão já salva."""
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM ai_prompts WHERE modulo_chave = ?", (modulo_chave,))
@@ -1431,7 +1482,7 @@ def registrar_log(usuario_email, nome_usuario, modulo, acao, detalhes='', status
     silencioso: perder um log é aceitável, quebrar a geração de um material
     para o professor não é."""
     try:
-        conn = sqlite3.connect('database.db')
+        conn = sqlite3.connect(DATABASE_PATH)
         cursor = conn.cursor()
         cursor.execute('''
             INSERT INTO system_logs (usuario_email, nome_usuario, modulo, acao, detalhes, status, criado_em)
@@ -1445,7 +1496,7 @@ def registrar_log(usuario_email, nome_usuario, modulo, acao, detalhes='', status
 def registrar_erro(modulo, usuario_email, mensagem, nivel='aviso'):
     """Registra uma falha na Central de Erros. nivel: 'info' | 'aviso' | 'atencao' | 'critico'."""
     try:
-        conn = sqlite3.connect('database.db')
+        conn = sqlite3.connect(DATABASE_PATH)
         cursor = conn.cursor()
         cursor.execute('''
             INSERT INTO system_errors (modulo, usuario_email, mensagem, nivel, status, criado_em)
@@ -1512,12 +1563,12 @@ def executar_teste_laboratorio(modelo_escolhido, prompt_teste, temperatura, max_
             if not chave_limpa:
                 resultado['erro'] = "GEMINI_API_KEY não configurada."
                 return resultado
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{modelo_escolhido}:generateContent?key={chave_limpa}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{modelo_escolhido}:generateContent"
             payload = {
                 "contents": [{"parts": [{"text": prompt_teste}]}],
                 "generationConfig": {"temperature": temperatura, "maxOutputTokens": max_tokens}
             }
-            response = requests.post(url, headers={'Content-Type': 'application/json'}, json=payload, timeout=60)
+            response = requests.post(url, headers={'Content-Type': 'application/json', 'x-goog-api-key': chave_limpa}, json=payload, timeout=60)
             resultado['status_code'] = response.status_code
             resultado['duracao_ms'] = int((time.time() - inicio) * 1000)
             if response.status_code == 200:
@@ -1528,7 +1579,7 @@ def executar_teste_laboratorio(modelo_escolhido, prompt_teste, temperatura, max_
                     resultado['tokens_entrada'] = corpo['usageMetadata'].get('promptTokenCount')
                     resultado['tokens_saida'] = corpo['usageMetadata'].get('candidatesTokenCount')
             else:
-                resultado['erro'] = response.text[:600]
+                resultado['erro'] = f"O provedor respondeu com HTTP {response.status_code}."
 
         elif modelo_escolhido.startswith('mistral'):
             mistral_chave_limpa = MISTRAL_API_KEY.replace("[", "").replace("]", "").replace("'", "").replace('"', "").strip()
@@ -1552,13 +1603,13 @@ def executar_teste_laboratorio(modelo_escolhido, prompt_teste, temperatura, max_
                     resultado['tokens_entrada'] = corpo['usage'].get('prompt_tokens')
                     resultado['tokens_saida'] = corpo['usage'].get('completion_tokens')
             else:
-                resultado['erro'] = response.text[:600]
+                resultado['erro'] = f"O provedor respondeu com HTTP {response.status_code}."
         else:
             resultado['erro'] = f"Modelo desconhecido: {modelo_escolhido}"
 
     except Exception as e:
         resultado['duracao_ms'] = int((time.time() - inicio) * 1000)
-        resultado['erro'] = f"Falha de conexão: {str(e)}"
+        resultado['erro'] = f"Falha de conexão: {type(e).__name__}"
 
     return resultado
 
@@ -1601,7 +1652,7 @@ def dev_laboratorio():
 @app.route('/desenvolvedor/funcionalidades')
 @requer_desenvolvedor
 def dev_funcionalidades():
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM feature_toggles ORDER BY nome_exibicao")
@@ -1612,7 +1663,7 @@ def dev_funcionalidades():
 @app.route('/desenvolvedor/funcionalidades/<string:chave>/alternar', methods=['POST'])
 @requer_desenvolvedor
 def dev_alternar_funcionalidade(chave):
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute("SELECT ativo, nome_exibicao FROM feature_toggles WHERE chave = ?", (chave,))
     row = cursor.fetchone()
@@ -1634,7 +1685,7 @@ def dev_alternar_funcionalidade(chave):
 @app.route('/desenvolvedor/feature-flags')
 @requer_desenvolvedor
 def dev_feature_flags():
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM feature_flags ORDER BY nome_exibicao")
@@ -1650,7 +1701,7 @@ def dev_alternar_feature_flag(chave):
     alvo = request.form.get('alvo', '')
     coluna = {'desenvolvedor': 'habilitado_desenvolvedor', 'beta': 'habilitado_beta', 'todos': 'habilitado_todos'}.get(alvo)
     if coluna:
-        conn = sqlite3.connect('database.db')
+        conn = sqlite3.connect(DATABASE_PATH)
         cursor = conn.cursor()
         cursor.execute(f"SELECT {coluna}, nome_exibicao FROM feature_flags WHERE chave = ?", (chave,))
         row = cursor.fetchone()
@@ -1705,7 +1756,7 @@ def _parse_data_log(texto):
 @app.route('/desenvolvedor/dashboard-tecnico')
 @requer_desenvolvedor
 def dev_dashboard_tecnico():
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
@@ -1757,7 +1808,7 @@ def dev_dashboard_tecnico():
 
     # Status do banco de dados — checagem real, não suposição
     try:
-        conn_teste = sqlite3.connect('database.db')
+        conn_teste = sqlite3.connect(DATABASE_PATH)
         conn_teste.execute("SELECT 1")
         conn_teste.close()
         status_banco = True
@@ -1790,7 +1841,7 @@ def dev_logs():
     filtro_modulo = request.args.get('modulo', '').strip()
     filtro_status = request.args.get('status', '').strip()
 
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
@@ -1833,7 +1884,7 @@ def dev_erros():
     filtro_nivel = request.args.get('nivel', '').strip()
     filtro_status = request.args.get('status', '').strip()
 
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
@@ -1859,7 +1910,7 @@ def dev_erros():
 @app.route('/desenvolvedor/erros/<int:erro_id>/resolver', methods=['POST'])
 @requer_desenvolvedor
 def dev_resolver_erro(erro_id):
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute("UPDATE system_errors SET status = 'resolvido' WHERE id = ?", (erro_id,))
     conn.commit()
@@ -1870,7 +1921,7 @@ def dev_resolver_erro(erro_id):
 @app.route('/desenvolvedor/central-ia')
 @requer_desenvolvedor
 def dev_central_ia():
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
@@ -1901,7 +1952,7 @@ def dev_central_ia():
     for chave, info in PROMPTS_PADRAO_FABRICA.items():
         if chave not in prompts_migrados:
             obter_prompt_ativo(chave)  # semeia
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM ai_prompts ORDER BY nome_exibicao")
@@ -1938,7 +1989,7 @@ def dev_editar_prompt(modulo_chave):
         if not valido:
             erro_validacao = mensagem_erro
         else:
-            conn = sqlite3.connect('database.db')
+            conn = sqlite3.connect(DATABASE_PATH)
             cursor = conn.cursor()
             cursor.execute("SELECT versao FROM ai_prompts WHERE modulo_chave = ?", (modulo_chave,))
             row = cursor.fetchone()
@@ -1962,7 +2013,7 @@ def dev_editar_prompt(modulo_chave):
             return redirect(url_for('dev_editar_prompt', modulo_chave=modulo_chave, sucesso=1))
 
     obter_prompt_ativo(modulo_chave)  # garante que existe (semeia se for a primeira vez)
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM ai_prompts WHERE modulo_chave = ?", (modulo_chave,))
@@ -1996,7 +2047,7 @@ def dev_editar_prompt(modulo_chave):
 def dev_historico_prompt(modulo_chave):
     if modulo_chave not in PROMPTS_PADRAO_FABRICA:
         abort(404)
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM ai_prompt_versions WHERE modulo_chave = ? ORDER BY versao DESC", (modulo_chave,))
@@ -2006,6 +2057,11 @@ def dev_historico_prompt(modulo_chave):
         'dev_historico_prompt.html', name=session.get('user_name', ''),
         modulo_chave=modulo_chave, nome_exibicao=PROMPTS_PADRAO_FABRICA[modulo_chave]['nome_exibicao'], versoes=versoes,
     )
+
+@app.get('/healthz')
+def healthz():
+    return {'ok': True, 'app': 'professor-ia', 'commit': os.environ.get('RENDER_GIT_COMMIT')}
+
 
 @app.route('/')
 def index():
@@ -2021,7 +2077,7 @@ def login():
         email = request.form.get('email', '').strip().lower()
         password = request.form.get('senha', '').strip()
 
-        conn = sqlite3.connect('database.db')
+        conn = sqlite3.connect(DATABASE_PATH)
         cursor = conn.cursor()
         cursor.execute("SELECT nome, escola, senha, role, ativo FROM usuarios WHERE LOWER(email) = ?", (email,))
         user = cursor.fetchone()
@@ -2033,6 +2089,7 @@ def login():
                 erro = "Esta conta foi desativada. Entre em contato com o administrador."
                 return render_template('login.html', erro=erro, sucesso=sucesso)
 
+            session.clear()
             session.permanent = True
             session['logged_in'] = True
             session['user_email'] = email
@@ -2059,10 +2116,12 @@ def cadastro():
         
         if not nome or not escola or not email or not senha:
             erro = "Todos os campos são obrigatórios."
+        elif len(senha) < 6:
+            erro = 'Use uma senha com pelo menos 6 caracteres.'
         else:
             try:
                 agora = datetime.now().strftime('%d/%m/%Y %H:%M:%S')
-                conn = sqlite3.connect('database.db')
+                conn = sqlite3.connect(DATABASE_PATH)
                 cursor = conn.cursor()
                 cursor.execute(
                     "INSERT INTO usuarios (nome, escola, email, senha, role, ativo, created_at, updated_at) VALUES (?, ?, ?, ?, 'professor', 1, ?, ?)",
@@ -2081,7 +2140,7 @@ def inicio():
         return redirect(url_for('login'))
 
     email = session.get('user_email', '')
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
@@ -2206,7 +2265,6 @@ def dashboard():
     objetivo = request.form.get('objetivo', '').strip()
 
     # Campos específicos do módulo de Alfabetização e Reforço de Leitura
-    nome_aluno = request.form.get('nome_aluno', '').strip()
     nivel_leitura = request.form.get('nivel_leitura', '').strip()
     dificuldades_observadas = request.form.get('dificuldades_observadas', '').strip()
     focos_alfabetizacao = request.form.getlist('focos_alfabetizacao')
@@ -2226,9 +2284,10 @@ def dashboard():
     metodologia_preferida = request.form.get('metodologia_preferida', '').strip()
 
     material_id = None
+    mensagem_geracao = None
     info_pedagogica = ""
 
-    pode_gerar = tema or (form_type == 'alfabetizacao' and (nivel_leitura or dificuldades_observadas or nome_aluno))
+    pode_gerar = tema or (form_type == 'alfabetizacao' and (nivel_leitura or dificuldades_observadas))
     if request.method == 'POST' and pode_gerar:
         conteudo, info_pedagogica, geracao_sucesso = executar_geracao_ia(
             tipo_modulo=config_modulo['nome'],
@@ -2262,7 +2321,6 @@ def dashboard():
             tipos_projeto=tipos_projeto,
             duracao=duracao,
             objetivo=objetivo,
-            nome_aluno=nome_aluno,
             nivel_leitura=nivel_leitura,
             dificuldades_observadas=dificuldades_observadas,
             focos_alfabetizacao=focos_alfabetizacao,
@@ -2285,28 +2343,32 @@ def dashboard():
             status='sucesso' if geracao_sucesso else 'erro'
         )
 
-        # Registra automaticamente no Histórico / Biblioteca
-        try:
-            conn = sqlite3.connect('database.db')
-            cursor = conn.cursor()
-            cursor.execute('''
-                INSERT INTO materiais (usuario_email, tipo_modulo, titulo, disciplina, ano, conteudo_html, favorito, criado_em, info_pedagogica)
-                VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
-            ''', (
-                session.get('user_email', ''), config_modulo['nome'], tema, disciplina, ano,
-                conteudo, datetime.now().strftime('%d/%m/%Y %H:%M'), info_pedagogica
-            ))
-            material_id = cursor.lastrowid
-            conn.commit()
-            conn.close()
-        except Exception:
-            material_id = None
+        if not geracao_sucesso:
+            mensagem_geracao, conteudo = conteudo, ''
+        else:
+            try:
+                with closing(sqlite3.connect(DATABASE_PATH)) as conn, conn:
+                    cursor = conn.execute(
+                        """INSERT INTO materiais
+                           (usuario_email, tipo_modulo, titulo, disciplina, ano, conteudo_html, favorito, criado_em, info_pedagogica)
+                           VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)""",
+                        (
+                            session.get('user_email', ''), config_modulo['nome'], tema or config_modulo['nome'],
+                            disciplina, ano, conteudo, datetime.now().strftime('%d/%m/%Y %H:%M'), info_pedagogica
+                        ),
+                    )
+                    material_id = cursor.lastrowid
+            except sqlite3.Error:
+                material_id = None
+                mensagem_geracao = 'O material foi gerado, mas não pôde ser salvo na biblioteca.'
+                app.logger.exception('Falha ao salvar material na biblioteca')
 
     return render_template(
         'dashboard.html',
         form_type=form_type,
         config=config_modulo,
         conteudo=conteudo,
+        mensagem_geracao=mensagem_geracao,
         material_id=material_id,
         info_pedagogica=info_pedagogica,
         tema=tema,
@@ -2336,7 +2398,6 @@ def dashboard():
         tipos_projeto=tipos_projeto,
         duracao=duracao,
         objetivo=objetivo,
-        nome_aluno=nome_aluno,
         nivel_leitura=nivel_leitura,
         dificuldades_observadas=dificuldades_observadas,
         focos_alfabetizacao=focos_alfabetizacao,
@@ -2359,7 +2420,7 @@ def exportar_material(material_id, formato):
     if not session.get('logged_in'):
         return redirect(url_for('login'))
 
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM materiais WHERE id = ? AND usuario_email = ?", (material_id, session.get('user_email', '')))
@@ -2375,13 +2436,13 @@ def exportar_material(material_id, formato):
     nome_arquivo_base = re.sub(r'[^a-zA-Z0-9]+', '_', titulo)[:60] or 'documento'
 
     if formato == 'docx':
-        buffer = gerar_docx(titulo, escola, professor, material['conteudo_html'], material['tipo_modulo'], material['disciplina'], material['ano'])
+        buffer = gerar_docx(titulo, escola, professor, sanitizar_html_seguro(material['conteudo_html']), material['tipo_modulo'], material['disciplina'], material['ano'])
         return send_file(
             buffer, as_attachment=True, download_name=f"{nome_arquivo_base}.docx",
             mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document'
         )
     elif formato == 'pdf':
-        buffer = gerar_pdf(titulo, escola, professor, material['conteudo_html'], material['tipo_modulo'], material['disciplina'], material['ano'])
+        buffer = gerar_pdf(titulo, escola, professor, sanitizar_html_seguro(material['conteudo_html']), material['tipo_modulo'], material['disciplina'], material['ano'])
         return send_file(buffer, as_attachment=True, download_name=f"{nome_arquivo_base}.pdf", mimetype='application/pdf')
     else:
         return redirect(url_for('dashboard'))
@@ -2449,7 +2510,7 @@ def biblioteca():
         condicoes.append("pasta_id = ?")
         parametros.append(int(filtro_pasta))
 
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
@@ -2483,7 +2544,7 @@ def criar_pasta():
         return redirect(url_for('login'))
     nome = request.form.get('nome', '').strip()
     if nome:
-        conn = sqlite3.connect('database.db')
+        conn = sqlite3.connect(DATABASE_PATH)
         cursor = conn.cursor()
         cursor.execute(
             "INSERT INTO pastas (usuario_email, nome, criado_em) VALUES (?, ?, ?)",
@@ -2498,7 +2559,7 @@ def excluir_pasta(pasta_id):
     if not session.get('logged_in'):
         return redirect(url_for('login'))
     email = session.get('user_email', '')
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     # Os materiais dentro da pasta NÃO são excluídos — só voltam a ficar "sem pasta".
     cursor.execute("UPDATE materiais SET pasta_id = NULL WHERE pasta_id = ? AND usuario_email = ?", (pasta_id, email))
@@ -2514,7 +2575,7 @@ def mover_material(material_id):
     email = session.get('user_email', '')
     pasta_id = request.form.get('pasta_id', '').strip()
 
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     if pasta_id and pasta_id.isdigit():
         # Confere que a pasta pertence mesmo a este professor antes de mover
@@ -2533,7 +2594,7 @@ def duplicar_material(material_id):
         return redirect(url_for('login'))
     email = session.get('user_email', '')
 
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM materiais WHERE id = ? AND usuario_email = ?", (material_id, email))
@@ -2562,7 +2623,7 @@ def ver_material(material_id):
     if not session.get('logged_in'):
         return redirect(url_for('login'))
 
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM materiais WHERE id = ? AND usuario_email = ?", (material_id, session.get('user_email', '')))
@@ -2572,6 +2633,9 @@ def ver_material(material_id):
     if not material:
         return redirect(url_for('biblioteca'))
 
+    material = dict(material)
+    for campo in ('conteudo_html', 'info_pedagogica'):
+        material[campo] = sanitizar_html_seguro(material[campo])
     return render_template(
         'material.html', material=material,
         app_name="Professor IA", name=session.get('user_name', ''), school=session.get('user_school', '')
@@ -2581,7 +2645,7 @@ def ver_material(material_id):
 def favoritar_material(material_id):
     if not session.get('logged_in'):
         return redirect(url_for('login'))
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute("SELECT favorito FROM materiais WHERE id = ? AND usuario_email = ?", (material_id, session.get('user_email', '')))
     row = cursor.fetchone()
@@ -2598,15 +2662,18 @@ def editar_material(material_id):
         return redirect(url_for('login'))
     novo_titulo = request.form.get('title', '').strip()
     novo_conteudo = sanitizar_html_seguro(request.form.get('content', '').strip())
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute(
         "UPDATE materiais SET titulo = ?, conteudo_html = ? WHERE id = ? AND usuario_email = ?",
         (novo_titulo, novo_conteudo, material_id, session.get('user_email', ''))
     )
+    alterado = cursor.rowcount
     conn.commit()
     conn.close()
 
+    if not alterado:
+        abort(404)
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
         return {'status': 'ok', 'material_id': material_id}
 
@@ -2616,7 +2683,7 @@ def editar_material(material_id):
 def excluir_material(material_id):
     if not session.get('logged_in'):
         return redirect(url_for('login'))
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute("DELETE FROM materiais WHERE id = ? AND usuario_email = ?", (material_id, session.get('user_email', '')))
     conn.commit()
@@ -2655,11 +2722,13 @@ def banco_questoes():
         query += " AND dificuldade = ?"; params.append(filtro_dificuldade)
     query += " ORDER BY id DESC"
 
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute(query, params)
-    questoes = cursor.fetchall()
+    questoes = [dict(questao) for questao in cursor.fetchall()]
+    for questao in questoes:
+        questao['enunciado_html'] = sanitizar_html_seguro(questao['enunciado_html'])
     conn.close()
 
     return render_template(
@@ -2673,7 +2742,7 @@ def banco_questoes():
 def salvar_banco_questoes():
     if not session.get('logged_in'):
         return redirect(url_for('login'))
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('''
         INSERT INTO banco_questoes (usuario_email, ano, disciplina, conteudo, bncc, dificuldade, enunciado_html, criado_em)
@@ -2685,7 +2754,7 @@ def salvar_banco_questoes():
         request.form.get('tema', ''),
         request.form.get('bncc', ''),
         request.form.get('nivel', ''),
-        request.form.get('conteudo_html', ''),
+        sanitizar_html_seguro(request.form.get('conteudo_html', '')),
         datetime.now().strftime('%d/%m/%Y %H:%M')
     ))
     conn.commit()
@@ -2696,14 +2765,14 @@ def salvar_banco_questoes():
 def excluir_questao(questao_id):
     if not session.get('logged_in'):
         return redirect(url_for('login'))
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute("DELETE FROM banco_questoes WHERE id = ? AND usuario_email = ?", (questao_id, session.get('user_email', '')))
     conn.commit()
     conn.close()
     return redirect(url_for('banco_questoes'))
 
-@app.route('/logout')
+@app.post('/logout')
 def logout():
     session.clear()
     return redirect(url_for('login'))

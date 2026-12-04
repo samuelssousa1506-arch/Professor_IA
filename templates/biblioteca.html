@@ -193,7 +193,8 @@
         {% for p in pastas %}
         <a href="{{ url_for('biblioteca', favoritos=1 if apenas_favoritos else None, pasta=p.id) }}" class="tab-pasta {% if filtro_pasta == p.id|string %}active{% endif %}">
             <i class="fa-solid fa-folder"></i> {{ p.nome }}
-            <form action="{{ url_for('excluir_pasta', pasta_id=p.id) }}" method="POST" style="display:inline;" onsubmit="return confirm('Excluir a pasta \'{{ p.nome }}\'? Os materiais dentro dela não serão apagados, só voltam a ficar sem pasta.');">
+            <form action="{{ url_for('excluir_pasta', pasta_id=p.id) }}" method="POST" style="display:inline;" onsubmit="return confirm('Excluir esta pasta? Os materiais serão movidos para a biblioteca sem pasta.');">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="btn btn-sm p-0 border-0 bg-transparent excluir-pasta" style="color:inherit;" title="Excluir pasta"><i class="fa-solid fa-xmark"></i></button>
             </form>
         </a>
@@ -216,6 +217,7 @@
             </div>
             <div class="d-flex align-items-center gap-2 flex-wrap">
                 <form action="{{ url_for('mover_material', material_id=m.id) }}" method="POST" onchange="this.submit()">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <select name="pasta_id" class="select-mover" title="Mover para pasta">
                         <option value="">Sem pasta</option>
                         {% for p in pastas %}
@@ -224,11 +226,13 @@
                     </select>
                 </form>
                 <form action="{{ url_for('favoritar_material', material_id=m.id) }}" method="POST">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-sm {% if m.favorito %}btn-warning{% else %}btn-outline-secondary{% endif %}">
                         <i class="fa-solid fa-star"></i>
                     </button>
                 </form>
                 <form action="{{ url_for('duplicar_material', material_id=m.id) }}" method="POST">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-sm btn-outline-secondary" title="Duplicar"><i class="fa-solid fa-copy"></i></button>
                 </form>
                 <a href="{{ url_for('ver_material', material_id=m.id) }}" class="btn btn-sm btn-outline-primary fw-bold">
@@ -237,6 +241,7 @@
                 <a href="{{ url_for('exportar_material', material_id=m.id, formato='pdf') }}" class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-file-pdf"></i></a>
                 <a href="{{ url_for('exportar_material', material_id=m.id, formato='docx') }}" class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-file-word"></i></a>
                 <form action="{{ url_for('excluir_material', material_id=m.id) }}" method="POST" onsubmit="return confirm('Excluir este material permanentemente?');">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-trash"></i></button>
                 </form>
             </div>
@@ -262,6 +267,7 @@
 <div class="modal fade" id="modalNovaPasta" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-sm">
         <form method="POST" action="{{ url_for('criar_pasta') }}" class="modal-content">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
             <div class="modal-header">
                 <h6 class="modal-title fw-bold">Nova pasta</h6>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>

@@ -116,6 +116,7 @@
                     <small class="text-muted">Salvo em {{ q.criado_em }}</small>
                 </div>
                 <form action="{{ url_for('excluir_questao', questao_id=q.id) }}" method="POST" onsubmit="return confirm('Excluir esta questão do banco?');">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-trash"></i></button>
                 </form>
             </div>

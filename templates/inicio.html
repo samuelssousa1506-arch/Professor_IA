@@ -191,18 +191,21 @@
         }
         .estado-vazio-mini { text-align: center; padding: 1.75rem 1rem; color: var(--tinta-suave); font-size: .85rem; }
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
+<a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+<button class="mobile-menu no-print" type="button" aria-controls="menu-lateral" aria-expanded="false">☰ <span>Menu</span></button>
 <div class="container-fluid">
     <div class="row">
         <!-- BARRA LATERAL -->
-        <div class="col-md-3 col-lg-2 sidebar no-print">
+        <div class="col-md-3 col-lg-2 sidebar no-print" id="menu-lateral">
             <div class="sidebar-brand">
                 <div class="d-flex align-items-center">
                     <span class="icone"><i class="fa-solid fa-graduation-cap"></i></span>
                     <h5>{{ app_name }}</h5>
                 </div>
-                <div class="selo-legal"><i class="fa-solid fa-shield-halved"></i> BNCC · LDB · DCTMA</div>
+
             </div>
 
             <div class="sidebar-body">
@@ -244,23 +247,25 @@
                     <p class="mb-0 fw-bold" style="color: var(--tinta);">{{ name }}</p>
                     <p class="mb-0 text-muted" style="font-size: .78rem;">{{ school }}</p>
                 </div>
-                <a href="{{ url_for('logout') }}" class="nav-link-premium text-danger">
+                <form method="POST" action="{{ url_for('logout') }}" class="form-sair">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button type="submit" class="nav-link-premium text-danger">
                     <i class="fa-solid fa-arrow-right-from-bracket"></i> Sair
-                </a>
+                </button></form>
             </div>
         </div>
 
         <!-- CONTEÚDO -->
         <div class="col-md-9 col-lg-10">
-            <div class="conteudo-principal">
+            <main class="conteudo-principal" id="conteudo" tabindex="-1">
 
                 <div class="cabecalho-inicio">
-                    <div class="eyebrow" style="color:#e8c878;">Painel do professor</div>
+                    <div class="eyebrow">Seu espaço de trabalho</div>
                     <h1>{{ saudacao }}, {{ name.split(' ')[0] if name else 'professor' }}.</h1>
-                    <p>{{ school }}</p>
+                    <p>Crie materiais para suas próximas aulas e retome seus planejamentos.</p>
                     <div>
                         <div class="pill-stat"><strong>{{ total_materiais }}</strong> <span>materiais criados</span></div>
                         <div class="pill-stat"><strong>{{ total_favoritos }}</strong> <span>favoritos</span></div>
+                        <a class="hero-library" href="{{ url_for('biblioteca') }}">Abrir biblioteca <span aria-hidden="true">↗</span></a>
                     </div>
                 </div>
 
@@ -277,13 +282,14 @@
                 </div>
                 {% endif %}
 
-                <div class="secao-titulo">Atalhos rápidos</div>
+                <h2 class="secao-titulo">Atalhos rápidos</h2>
                 <div class="grid-atalhos">
                     {% for a in atalhos_ativos %}
                     <a href="{{ url_for('dashboard', form_type=a.chave) }}" class="card-atalho">
                         <span class="icone-atalho"><i class="fa-solid {{ a.icone }}"></i></span>
                         <span class="nome-atalho">{{ a.nome }}</span>
-                        <span class="qtd-atalho">{{ a.qtd }} material{{ 'is' if a.qtd != 1 else '' }}</span>
+                        <span class="atalho-seta" aria-hidden="true">↗</span>
+                        <span class="qtd-atalho">{{ a.qtd }} {{ 'material' if a.qtd == 1 else 'materiais' }}</span>
                     </a>
                     {% endfor %}
                     {% for a in atalhos_em_breve %}
@@ -297,7 +303,7 @@
 
                 <div class="row">
                     <div class="col-lg-6 mb-4">
-                        <div class="secao-titulo">Materiais recentes</div>
+                        <h2 class="secao-titulo">Materiais recentes</h2>
                         <div class="lista-recentes">
                             {% if materiais_recentes %}
                                 {% for m in materiais_recentes %}
@@ -315,7 +321,7 @@
                         </div>
                     </div>
                     <div class="col-lg-6 mb-4">
-                        <div class="secao-titulo">Favoritos</div>
+                        <h2 class="secao-titulo">Favoritos</h2>
                         <div class="lista-recentes">
                             {% if favoritos_recentes %}
                                 {% for m in favoritos_recentes %}
@@ -334,9 +340,10 @@
                     </div>
                 </div>
 
-            </div>
+            </main>
         </div>
     </div>
 </div>
+<script src="{{ url_for('static', filename='js/navigation.js') }}" defer></script>
 </body>
 </html>

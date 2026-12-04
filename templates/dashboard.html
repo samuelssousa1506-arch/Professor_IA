@@ -506,8 +506,11 @@
             margin-top: 1.5rem;
         }
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
+<a class="skip-link" href="#form-geracao">Pular para o conteúdo</a>
+<button class="mobile-menu no-print" type="button" aria-controls="menu-lateral" aria-expanded="false">☰ <span>Menu</span></button>
 
 <!-- SELO DE CERTIFICAÇÃO — overlay exibido enquanto a IA gera o documento -->
 <div id="overlay-geracao" class="no-print" role="status" aria-live="polite">
@@ -527,7 +530,7 @@
 <div class="container-fluid">
     <div class="row">
         <!-- BARRA LATERAL -->
-        <div class="col-md-3 col-lg-2 sidebar no-print">
+        <div class="col-md-3 col-lg-2 sidebar no-print" id="menu-lateral">
             <div class="sidebar-brand">
                 <div class="d-flex align-items-center">
                     <span class="icone"><i class="fa-solid fa-graduation-cap"></i></span>
@@ -603,9 +606,10 @@
                     <p class="mb-0 fw-bold" style="color: var(--tinta);">{{ name }}</p>
                     <p class="mb-0 text-truncate text-muted" style="font-size: 0.8rem;">{{ school }}</p>
                 </div>
-                <a href="{{ url_for('logout') }}" class="btn btn-outline-danger btn-sm w-100">
+                <form method="POST" action="{{ url_for('logout') }}" class="form-sair">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button type="submit" class="btn btn-outline-danger btn-sm w-100">
                     <i class="fa-solid fa-right-from-bracket me-1"></i> Sair do Sistema
-                </a>
+                </button></form>
             </div>
         </div>
 
@@ -618,7 +622,8 @@
                 <h4 class="fw-bold mt-2" style="color: var(--tinta);">Configurar Parâmetros</h4>
             </div>
 
-            <form id="form-geracao" action="{{ url_for('dashboard', form_type=form_type) }}" method="POST">
+            <form id="form-geracao" tabindex="-1" action="{{ url_for('dashboard', form_type=form_type) }}" method="POST">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="form_type" value="{{ form_type }}">
 
                 <div class="mb-2">
@@ -635,10 +640,6 @@
                 </div>
 
                 {% if form_type == 'alfabetizacao' %}
-                <div class="mb-2">
-                    <label class="form-label-premium">NOME DO ALUNO (OPCIONAL)</label>
-                    <input type="text" class="form-control form-control-premium" name="nome_aluno" value="{{ nome_aluno }}" placeholder="Para plano individualizado">
-                </div>
                 <div class="mb-2">
                     <label class="form-label-premium">NÍVEL DE LEITURA/ESCRITA ATUAL</label>
                     <select class="form-select form-control-premium" name="nivel_leitura">
@@ -949,6 +950,9 @@
 
         <!-- VISUALIZAÇÃO E IMPRESSÃO -->
         <div class="col-md-5 col-lg-7 p-4">
+            {% if mensagem_geracao %}
+                <div class="alert alert-warning no-print" role="alert">{{ mensagem_geracao }}</div>
+            {% endif %}
             {% if conteudo %}
             <div class="d-flex justify-content-between align-items-center mb-3 no-print flex-wrap gap-2">
                 <h5 class="fw-bold m-0" style="color: var(--tinta-suave);"><i class="fa-solid fa-eye me-1"></i> Visualização Prévia do Documento</h5>
@@ -958,6 +962,7 @@
                     </button>
                     {% if material_id %}
                     <form action="{{ url_for('editar_material', material_id=material_id) }}" method="POST" id="form-salvar-edicao" class="d-none">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="title" value="{{ tema }}">
                         <textarea name="content" id="input-conteudo-editado" class="d-none"></textarea>
                     </form>
@@ -972,6 +977,7 @@
                     </a>
                     {% if form_type in ('atividades', 'avaliacoes', 'simulados') %}
                     <form action="{{ url_for('salvar_banco_questoes') }}" method="POST" class="d-inline">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="ano" value="{{ ano }}">
                         <input type="hidden" name="disciplina" value="{{ disciplina }}">
                         <input type="hidden" name="tema" value="{{ tema }}">
@@ -1199,6 +1205,7 @@
             headers: { 'X-Requested-With': 'XMLHttpRequest' }
         })
         .then(resp => {
+            if (!resp.ok || resp.redirected) throw new Error('Falha ao salvar');
             if (btnSalvar) {
                 btnSalvar.disabled = false;
                 btnSalvar.innerHTML = '<i class="fa-solid fa-check me-1"></i> Salvo!';
@@ -1214,5 +1221,6 @@
         });
     }
 </script>
+<script src="{{ url_for('static', filename='js/navigation.js') }}" defer></script>
 </body>
 </html>

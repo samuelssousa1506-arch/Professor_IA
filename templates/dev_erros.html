@@ -57,11 +57,14 @@
         .estado-vazio { text-align: center; padding: 3rem 1rem; color: var(--tinta-suave); }
         .btn-resolver { font-size: .78rem; white-space: nowrap; }
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
+<a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+<button class="mobile-menu no-print" type="button" aria-controls="menu-lateral" aria-expanded="false">☰ <span>Menu</span></button>
 <div class="container-fluid">
     <div class="row">
-        <div class="col-md-3 col-lg-2 sidebar no-print">
+        <div class="col-md-3 col-lg-2 sidebar no-print" id="menu-lateral">
             <div class="sidebar-brand">
                 <div class="d-flex align-items-center">
                     <span class="icone"><i class="fa-solid fa-code"></i></span>
@@ -93,11 +96,12 @@
                     <p class="mb-0 fw-bold" style="color: var(--tinta);">{{ name }}</p>
                     <p class="mb-0 text-muted" style="font-size: .78rem;">Desenvolvedor</p>
                 </div>
-                <a href="{{ url_for('logout') }}" class="nav-link-premium text-danger"><i class="fa-solid fa-arrow-right-from-bracket"></i> Sair</a>
+                <form method="POST" action="{{ url_for('logout') }}" class="form-sair">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button type="submit" class="nav-link-premium text-danger"><i class="fa-solid fa-arrow-right-from-bracket"></i> Sair</button></form>
             </div>
         </div>
 
-        <div class="col-md-9 col-lg-10">
+        <div class="col-md-9 col-lg-10" id="conteudo" tabindex="-1">
             <div class="conteudo-principal">
                 <div class="eyebrow">Central de Desenvolvimento</div>
                 <h3 class="fw-bold mb-1">Central de Erros</h3>
@@ -141,6 +145,7 @@
                         </div>
                         {% if erro['status'] != 'resolvido' %}
                         <form action="{{ url_for('dev_resolver_erro', erro_id=erro['id']) }}" method="POST">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                             <button type="submit" class="btn btn-sm btn-outline-success btn-resolver"><i class="fa-solid fa-check me-1"></i>Marcar como resolvido</button>
                         </form>
                         {% else %}
@@ -156,5 +161,6 @@
         </div>
     </div>
 </div>
+<script src="{{ url_for('static', filename='js/navigation.js') }}" defer></script>
 </body>
 </html>

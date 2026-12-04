@@ -214,6 +214,7 @@
         }
     </style>
     {% block head %}{% endblock %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
     <nav class="navbar navbar-premium no-print">
@@ -236,9 +237,10 @@
                 <div class="user-badge d-none d-sm-inline">
                     <i class="fa-regular fa-user me-2"></i>{{ name }}
                 </div>
-                <a href="{{ url_for('logout') }}" class="btn btn-outline-danger btn-sm fw-bold px-3 py-2 rounded-3">
+                <form method="POST" action="{{ url_for('logout') }}" class="form-sair">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button type="submit" class="btn btn-outline-danger btn-sm fw-bold px-3 py-2 rounded-3">
                     <i class="fa-solid fa-arrow-right-from-bracket me-1"></i> Sair
-                </a>
+                </button></form>
             </div>
         </div>
     </nav>

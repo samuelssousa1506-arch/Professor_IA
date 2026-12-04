@@ -57,11 +57,14 @@
         .badge-status-lab.erro { background: var(--vermelho-bg); color: var(--vermelho); }
         .erro-detalhe { background: var(--vermelho-bg); color: var(--vermelho); border-radius: 10px; padding: 1rem 1.2rem; font-size: .82rem; font-family: 'JetBrains Mono', monospace; white-space: pre-wrap; word-break: break-word; }
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
+<a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+<button class="mobile-menu no-print" type="button" aria-controls="menu-lateral" aria-expanded="false">☰ <span>Menu</span></button>
 <div class="container-fluid">
     <div class="row">
-        <div class="col-md-3 col-lg-2 sidebar no-print">
+        <div class="col-md-3 col-lg-2 sidebar no-print" id="menu-lateral">
             <div class="sidebar-brand">
                 <div class="d-flex align-items-center">
                     <span class="icone"><i class="fa-solid fa-code"></i></span>
@@ -93,11 +96,12 @@
                     <p class="mb-0 fw-bold" style="color: var(--tinta);">{{ name }}</p>
                     <p class="mb-0 text-muted" style="font-size: .78rem;">Desenvolvedor</p>
                 </div>
-                <a href="{{ url_for('logout') }}" class="nav-link-premium text-danger"><i class="fa-solid fa-arrow-right-from-bracket"></i> Sair</a>
+                <form method="POST" action="{{ url_for('logout') }}" class="form-sair">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button type="submit" class="nav-link-premium text-danger"><i class="fa-solid fa-arrow-right-from-bracket"></i> Sair</button></form>
             </div>
         </div>
 
-        <div class="col-md-9 col-lg-10">
+        <div class="col-md-9 col-lg-10" id="conteudo" tabindex="-1">
             <div class="conteudo-principal">
                 <div class="eyebrow">Central de Desenvolvimento</div>
                 <h3 class="fw-bold mb-1">Laboratório</h3>
@@ -105,6 +109,7 @@
                 <div class="aviso-isolado"><i class="fa-solid fa-shield-halved me-1"></i> Testes daqui não são salvos na biblioteca de nenhum professor, não geram material algum e não entram nas métricas de uso real da Central de IA.</div>
 
                 <form method="POST">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <div class="painel-config">
                         <div class="row g-3">
                             <div class="col-md-4">
@@ -169,5 +174,6 @@
         </div>
     </div>
 </div>
+<script src="{{ url_for('static', filename='js/navigation.js') }}" defer></script>
 </body>
 </html>
