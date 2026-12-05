@@ -18,3 +18,36 @@ if (menuButton && sidebar) {
         }
     });
 }
+
+const toolsSearch = document.querySelector('.tool-search');
+if (toolsSearch) {
+    const input = toolsSearch.querySelector('input');
+    const cards = [...document.querySelectorAll('.tool-grid .tool-card')];
+    const empty = document.querySelector('.tools-empty');
+    const normalize = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+    const titles = cards.map((card) => normalize(card.querySelector('strong').textContent));
+    const filterTools = () => {
+        const query = normalize(input.value);
+        cards.forEach((card, index) => { card.hidden = !titles[index].includes(query); });
+        empty.hidden = cards.some((card) => !card.hidden);
+    };
+
+    toolsSearch.hidden = false;
+    input.addEventListener('input', filterTools);
+    window.addEventListener('pageshow', filterTools);
+    filterTools();
+}
+
+const generatorTheme = document.querySelector('#generator-theme');
+const draftSummary = document.querySelector('.studio-draft-summary');
+if (generatorTheme && draftSummary) {
+    const themeText = draftSummary.querySelector('span');
+    const showTheme = () => {
+        const topic = generatorTheme.value.trim();
+        draftSummary.hidden = !topic;
+        themeText.textContent = topic;
+    };
+    generatorTheme.addEventListener('input', showTheme);
+    window.addEventListener('pageshow', showTheme);
+    showTheme();
+}

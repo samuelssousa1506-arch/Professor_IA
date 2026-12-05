@@ -49,9 +49,10 @@
         .form-check-input:checked { background-color: #6d28d9; border-color: #6d28d9; }
     </style>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css') }}" media="screen">
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/professor-ia.png') }}">
 </head>
-<body>
+<body class="studio-admin">
 <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
 <button class="mobile-menu no-print" type="button" aria-controls="menu-lateral" aria-expanded="false">☰ <span>Menu</span></button>
 <div class="container-fluid">
@@ -95,9 +96,12 @@
 
         <div class="col-md-9 col-lg-10" id="conteudo" tabindex="-1">
             <div class="conteudo-principal">
-                <div class="eyebrow">Central de Desenvolvimento</div>
-                <h3 class="fw-bold mb-1">Feature Flags</h3>
-                <p class="text-muted small mb-3">Libere funcionalidades de forma gradual, por público-alvo.</p>
+                <header class="studio-heading">
+                    <div class="eyebrow">Central de Desenvolvimento</div>
+                    <h1 class="fw-bold mb-1">Feature Flags</h1>
+                    <p class="small">Libere funcionalidades de forma gradual, por público-alvo.</p>
+                    <span class="studio-heading-emblem" aria-hidden="true"><i class="fa-solid fa-flag"></i></span>
+                </header>
                 <div class="aviso-beta">
                     <i class="fa-solid fa-circle-info me-1"></i>
                     <strong>{{ total_beta_testers }}</strong> professor(es) marcado(s) como beta tester hoje. A tela para escolher quem é beta fica na próxima fase (Usuários e Permissões) — por enquanto, "Professores Beta" existe como categoria, mas precisa ser atribuída direto no banco.

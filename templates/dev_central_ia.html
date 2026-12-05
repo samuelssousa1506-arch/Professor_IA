@@ -67,9 +67,10 @@
         .aviso-nao-migrado { background: var(--ouro-100); border: 1px solid #eddca4; border-radius: 12px; padding: .9rem 1.1rem; font-size: .82rem; color: var(--selo-ouro); margin-bottom: 1.75rem; }
     </style>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css') }}" media="screen">
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/professor-ia.png') }}">
 </head>
-<body>
+<body class="studio-admin">
 <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
 <button class="mobile-menu no-print" type="button" aria-controls="menu-lateral" aria-expanded="false">☰ <span>Menu</span></button>
 <div class="container-fluid">
@@ -113,9 +114,12 @@
 
         <div class="col-md-9 col-lg-10" id="conteudo" tabindex="-1">
             <div class="conteudo-principal">
-                <div class="eyebrow">Central de Desenvolvimento</div>
-                <h3 class="fw-bold mb-1">Central de IA</h3>
-                <p class="text-muted small mb-4">Status dos provedores, métricas reais de uso e os prompts que geram todo o conteúdo do sistema.</p>
+                <header class="studio-heading">
+                    <div class="eyebrow">Central de Desenvolvimento</div>
+                    <h1 class="fw-bold mb-1">Central de IA</h1>
+                    <p class="small">Status dos provedores, métricas reais de uso e os prompts que geram todo o conteúdo do sistema.</p>
+                    <span class="studio-heading-emblem" aria-hidden="true"><i class="fa-solid fa-microchip"></i></span>
+                </header>
 
                 <div class="painel-status">
                     <div class="item-status"><span class="dot-status {{ 'dot-verde' if gemini_configurado else 'dot-vermelho' }}"></span> Gemini: {{ 'Chave configurada' if gemini_configurado else 'Chave ausente' }}</div>

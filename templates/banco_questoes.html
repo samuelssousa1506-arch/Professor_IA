@@ -71,27 +71,28 @@
 </style>
 {% endblock %}
 {% block content %}
-<div class="container py-4">
-    <header class="generator-heading">
+<div class="studio-page">
+    <header class="studio-heading generator-heading">
         <h1>Banco de questões</h1>
-        <p class="mt-2 text-muted">Filtre as questões salvas e encontre atividades para reutilizar.</p>
+        <span class="studio-heading-emblem" aria-hidden="true"><i class="fa-solid fa-list-check"></i></span>
+        <p class="mt-2">Filtre as questões salvas e encontre atividades para reutilizar.</p>
     </header>
 
-    <form method="GET" class="filtro-box row g-2">
+    <form method="GET" class="filtro-box studio-filters studio-question-filters">
         <div class="col-md-2">
-            <input type="text" class="form-control form-control-sm" name="ano" value="{{ filtro_ano }}" placeholder="Ano/Série">
+            <input type="text" class="form-control form-control-sm" name="ano" aria-label="Ano ou série" value="{{ filtro_ano }}" placeholder="Ano/Série">
         </div>
         <div class="col-md-2">
-            <input type="text" class="form-control form-control-sm" name="disciplina" value="{{ filtro_disciplina }}" placeholder="Disciplina">
+            <input type="text" class="form-control form-control-sm" name="disciplina" aria-label="Disciplina" value="{{ filtro_disciplina }}" placeholder="Disciplina">
         </div>
         <div class="col-md-3">
-            <input type="text" class="form-control form-control-sm" name="conteudo" value="{{ filtro_conteudo }}" placeholder="Conteúdo/Tema">
+            <input type="text" class="form-control form-control-sm" name="conteudo" aria-label="Conteúdo ou tema" value="{{ filtro_conteudo }}" placeholder="Conteúdo/Tema">
         </div>
         <div class="col-md-2">
-            <input type="text" class="form-control form-control-sm" name="bncc" value="{{ filtro_bncc }}" placeholder="Código BNCC">
+            <input type="text" class="form-control form-control-sm" name="bncc" aria-label="Código BNCC" value="{{ filtro_bncc }}" placeholder="Código BNCC">
         </div>
         <div class="col-md-2">
-            <select class="form-select form-select-sm" name="dificuldade">
+            <select class="form-select form-select-sm" name="dificuldade" aria-label="Dificuldade">
                 <option value="">Dificuldade (todas)</option>
                 <option value="Fácil" {% if filtro_dificuldade == 'Fácil' %}selected{% endif %}>Fácil</option>
                 <option value="Médio" {% if filtro_dificuldade == 'Médio' %}selected{% endif %}>Médio</option>
@@ -99,33 +100,39 @@
                 <option value="Misto" {% if filtro_dificuldade == 'Misto' %}selected{% endif %}>Misto</option>
             </select>
         </div>
-        <div class="col-md-1">
-            <button type="submit" class="btn btn-sm btn-primary w-100" style="background: linear-gradient(135deg, var(--azul-800), var(--azul-600)); border: none;"><i class="fa-solid fa-filter"></i></button>
+        <div class="studio-filter-action">
+            <button type="submit" class="btn btn-sm btn-primary w-100" style="background: linear-gradient(135deg, var(--azul-800), var(--azul-600)); border: none;"><i class="fa-solid fa-filter" aria-hidden="true"></i> Filtrar</button>
         </div>
     </form>
 
     {% if questoes %}
+        <p class="studio-result-count">{{ questoes|length }} {{ "registro encontrado" if questoes|length == 1 else "registros encontrados" }}</p>
+        <div class="studio-questions">
         {% for q in questoes %}
-        <div class="card-questao" style="animation-delay: {{ (loop.index0 * 0.04)|round(2) }}s;">
+        <article class="card-questao studio-question">
             <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
                 <div>
                     <span class="badge-meta">{{ q.ano }}</span>
                     <span class="badge-meta">{{ q.disciplina }}</span>
                     {% if q.bncc %}<span class="badge-meta">{{ q.bncc }}</span>{% endif %}
                     <span class="badge-meta">{{ q.dificuldade }}</span>
-                    <p class="fw-bold mt-2 mb-0">{{ q.conteudo }}</p>
+                    <h2>{{ q.conteudo or "Questões salvas" }}</h2>
                     <small class="text-muted">Salvo em {{ q.criado_em }}</small>
                 </div>
                 <form action="{{ url_for('excluir_questao', questao_id=q.id) }}" method="POST" onsubmit="return confirm('Excluir esta questão do banco?');">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-                    <button type="submit" class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-trash"></i></button>
+                    <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Excluir questão"><i class="fa-solid fa-trash"></i></button>
                 </form>
             </div>
-            <div class="preview-questao">{{ q.enunciado_html | safe }}</div>
-        </div>
+            <details class="studio-question-preview" {% if loop.first %}open{% endif %}>
+                <summary>Ver enunciado</summary>
+                <div class="preview-questao">{{ q.enunciado_html | safe }}</div>
+            </details>
+        </article>
         {% endfor %}
+        </div>
     {% else %}
-        <div class="text-center py-5 text-muted">
+        <div class="studio-empty text-center py-5">
             <i class="fa-solid fa-database mb-3" style="font-size: 2.5rem; color: var(--azul-500);"></i>
             <p>Nenhuma questão salva ainda. Gere uma atividade ou prova e clique em "Salvar no Banco".</p>
         </div>

@@ -388,6 +388,7 @@
 
     </style>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css') }}" media="screen">
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/professor-ia.png') }}">
 </head>
 <body class="workspace-page{% if conteudo %} documento-impressao{% endif %}">
@@ -406,20 +407,21 @@
 <div class="workspace-shell">
     {% include '_workspace_nav.html' %}
     <main class="workspace-main generator-workspace">
-        <header class="generator-heading no-print">
+        <header class="studio-heading generator-heading no-print">
             <a href="{{ url_for('inicio') }}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Visão geral</a>
             <h1>{{ config.nome }}</h1>
+            <span class="studio-heading-emblem" aria-hidden="true"><i class="fa-solid {{ config.icone }}"></i></span>
         </header>
         <div class="generator-grid">
         <!-- FORMULÁRIO -->
         <section class="generator-form no-print" aria-labelledby="generator-form-title">
-            <h2 id="generator-form-title">Dados do material</h2>
+            <h2 id="generator-form-title"><i class="fa-solid fa-sliders" aria-hidden="true"></i> Dados do material</h2>
             <form id="form-geracao" enctype="multipart/form-data" tabindex="-1" action="{{ url_for('dashboard', form_type=form_type) }}" method="POST">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="form_type" value="{{ form_type }}">
 
                 <div class="mb-2">
-                    <label class="form-label-premium">
+                    <label class="form-label-premium" for="generator-theme">
                         {% if form_type == 'duvidas' %}
                             SUA PERGUNTA OU CONSULTA PEDAGÓGICA
                         {% elif form_type == 'alfabetizacao' %}
@@ -428,7 +430,7 @@
                             CONTEÚDO / OBJETO DE ESTUDO
                         {% endif %}
                     </label>
-                    <textarea class="form-control form-control-premium" name="tema" rows="4" placeholder="{% if form_type == 'duvidas' %}Ex: O que diz a LDB sobre a progressividade escolar? Como aplicar o DCTMA neste tema?{% elif form_type == 'alfabetizacao' %}Ex: gosta de futebol, jogos de videogame, música... (ajuda a IA a usar temas do interesse do aluno nas atividades){% else %}Ex: Equações de 2º Grau, Sintaxe, Revolução Francesa...{% endif %}" {% if form_type != 'alfabetizacao' %}required{% endif %}>{{ tema }}</textarea>
+                    <textarea id="generator-theme" class="form-control form-control-premium" name="tema" rows="4" placeholder="{% if form_type == 'duvidas' %}Ex: O que diz a LDB sobre a progressividade escolar? Como aplicar o DCTMA neste tema?{% elif form_type == 'alfabetizacao' %}Ex: gosta de futebol, jogos de videogame, música... (ajuda a IA a usar temas do interesse do aluno nas atividades){% else %}Ex: Equações de 2º Grau, Sintaxe, Revolução Francesa...{% endif %}" {% if form_type != 'alfabetizacao' %}required{% endif %}>{{ tema }}</textarea>
                 </div>
 
                 {% if form_type == 'alfabetizacao' %}
@@ -730,16 +732,21 @@
                 {% endif %}
 
                 {% if form_type in ('avaliacoes', 'atividades', 'simulados') %}
-                <div class="mb-3">
-                    <label class="form-label-premium" for="layout-colunas">DIAGRAMAÇÃO DAS QUESTÕES</label>
-                    <select id="layout-colunas" name="layout_colunas" class="form-select form-control-premium">
-                        <option value="1"{% if layout_colunas == 1 %} selected{% endif %}>Sem divisão · largura inteira</option>
-                        <option value="2"{% if layout_colunas == 2 %} selected{% endif %}>Duas colunas</option>
-                    </select>
-                </div>
+                <fieldset class="studio-layout-choice">
+                    <legend class="form-label-premium">Diagramação das questões</legend>
+                    <div class="studio-choice-row">
+                        {% for count, label in [(1, 'Uma coluna'), (2, 'Duas colunas')] %}
+                        <label>
+                            <input type="radio" name="layout_colunas" value="{{ count }}"{% if (layout_colunas|default(2) or 2) == count %} checked{% endif %}>
+                            <span class="studio-column-icon columns-{{ count }}" aria-hidden="true"></span>
+                            <span>{{ label }}</span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </fieldset>
                 {% endif %}
 
-                <details class="border rounded-3 p-2 mb-2">
+                <details class="studio-school-logo">
                     <summary class="fw-semibold small">Brasão da escola (opcional)</summary>
                     <div class="form-check mt-2">
                         <input class="form-check-input" type="checkbox" name="incluir_logo" value="1" id="incluir-logo">
@@ -841,10 +848,11 @@
             {% endif %}
             </div>
             {% else %}
-            <div class="d-flex flex-column align-items-center justify-content-center text-center no-print estado-vazio" >
-                <i class="fa-solid fa-feather-pointed mb-3" style="font-size: 3.2rem; color: var(--azul-500);"></i>
-                <h5 class="fw-bold" style="color: var(--tinta);">Seu material aparece aqui</h5>
-                <p class="text-muted small" style="max-width: 320px;">Preencha os dados do material e clique em gerar para abrir a prévia.</p>
+            <div class="d-flex flex-column align-items-center justify-content-center text-center no-print estado-vazio">
+                <div class="studio-preview-icon" aria-hidden="true"><i class="fa-solid fa-file-lines"></i></div>
+                <h2 class="studio-preview-title">Prévia do material</h2>
+                <p class="text-muted small" style="max-width: 320px;">Preencha os dados e gere o material para ver o resultado aqui.</p>
+                <p class="studio-draft-summary" hidden><strong>Tema informado</strong><span></span></p>
             </div>
             {% endif %}
         </section>

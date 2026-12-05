@@ -96,9 +96,10 @@
         .badge-disponivel { background: var(--verde-bg); color: var(--verde); }
     </style>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css') }}" media="screen">
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/professor-ia.png') }}">
 </head>
-<body>
+<body class="studio-admin">
 <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
 <button class="mobile-menu no-print" type="button" aria-controls="menu-lateral" aria-expanded="false">☰ <span>Menu</span></button>
 <div class="container-fluid">
@@ -142,15 +143,16 @@
 
         <div class="col-md-9 col-lg-10" id="conteudo" tabindex="-1">
             <div class="conteudo-principal">
-                <div class="cabecalho-dev">
+                <header class="cabecalho-dev studio-heading">
                     <div class="eyebrow">Acesso restrito · Nível Desenvolvedor</div>
                     <h1>Central de Desenvolvimento</h1>
+                    <span class="studio-heading-emblem" aria-hidden="true"><i class="fa-solid fa-code"></i></span>
                     <p>Ferramentas técnicas de manutenção, monitoramento e configuração do Professor IA. Nada aqui é visível para professores.</p>
                     <div>
                         <span class="status-pill"><span class="dot-verde"></span> Sistema operacional</span>
                         <span class="status-pill mono"><i class="fa-solid fa-code-branch"></i> Professor IA 2.0</span>
                     </div>
-                </div>
+                </header>
 
                 <div class="grid-modulos">
                     {% for m in modulos %}

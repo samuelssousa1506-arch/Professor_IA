@@ -58,9 +58,10 @@
         .btn-resolver { font-size: .78rem; white-space: nowrap; }
     </style>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css') }}" media="screen">
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/professor-ia.png') }}">
 </head>
-<body>
+<body class="studio-admin">
 <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
 <button class="mobile-menu no-print" type="button" aria-controls="menu-lateral" aria-expanded="false">☰ <span>Menu</span></button>
 <div class="container-fluid">
@@ -104,9 +105,12 @@
 
         <div class="col-md-9 col-lg-10" id="conteudo" tabindex="-1">
             <div class="conteudo-principal">
-                <div class="eyebrow">Central de Desenvolvimento</div>
-                <h3 class="fw-bold mb-1">Central de Erros</h3>
-                <p class="text-muted small mb-4">Falhas registradas automaticamente pelo sistema (últimas 300).</p>
+                <header class="studio-heading">
+                    <div class="eyebrow">Central de Desenvolvimento</div>
+                    <h1 class="fw-bold mb-1">Central de Erros</h1>
+                    <p class="small">Falhas registradas automaticamente pelo sistema (últimas 300).</p>
+                    <span class="studio-heading-emblem" aria-hidden="true"><i class="fa-solid fa-triangle-exclamation"></i></span>
+                </header>
 
                 <form method="GET" class="painel-filtros row g-2 align-items-end">
                     <div class="col-md-4">

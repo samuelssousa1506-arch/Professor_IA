@@ -47,9 +47,10 @@
         .form-switch .form-check-input:checked { background-color: #6d28d9; border-color: #6d28d9; }
     </style>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css') }}" media="screen">
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/professor-ia.png') }}">
 </head>
-<body>
+<body class="studio-admin">
 <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
 <button class="mobile-menu no-print" type="button" aria-controls="menu-lateral" aria-expanded="false">☰ <span>Menu</span></button>
 <div class="container-fluid">
@@ -93,9 +94,12 @@
 
         <div class="col-md-9 col-lg-10" id="conteudo" tabindex="-1">
             <div class="conteudo-principal">
-                <div class="eyebrow">Central de Desenvolvimento</div>
-                <h3 class="fw-bold mb-1">Gerenciador de Funcionalidades</h3>
-                <p class="text-muted small mb-4">Desligar um módulo aqui bloqueia o acesso para <strong>todos os usuários</strong>, incluindo você. Use para manutenção emergencial.</p>
+                <header class="studio-heading">
+                    <div class="eyebrow">Central de Desenvolvimento</div>
+                    <h1 class="fw-bold mb-1">Gerenciador de Funcionalidades</h1>
+                    <p class="small">Desligar um módulo aqui bloqueia o acesso para <strong>todos os usuários</strong>, incluindo você. Use para manutenção emergencial.</p>
+                    <span class="studio-heading-emblem" aria-hidden="true"><i class="fa-solid fa-sliders"></i></span>
+                </header>
 
                 {% for f in funcionalidades %}
                 <div class="card-func {{ 'desligado' if not f['ativo'] }}">

@@ -12,8 +12,8 @@
             </div>
         </div>
         <div class="home-hero-art" aria-hidden="true">
-            <div class="hero-orbit"></div><div class="hero-sheet sheet-back"></div>
-            <div class="hero-sheet sheet-front"><i class="fa-solid fa-book-open"></i><span></span><span></span><span></span></div>
+            <div class="hero-orbit"></div>
+            <img class="home-emblem" src="{{ url_for('static', filename='img/professoria-emblema-painel.webp') }}" width="464" height="464" alt="">
         </div>
     </header>
 
@@ -26,7 +26,12 @@
     </div>
 
     <section class="home-section" aria-labelledby="home-tools">
-        <h2 id="home-tools">Ferramentas pedagógicas</h2>
+        <div class="home-section-head tools-heading">
+            <h2 id="home-tools">Ferramentas pedagógicas</h2>
+            <label class="tool-search" hidden><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                <input type="search" aria-label="Buscar ferramenta" placeholder="Buscar ferramenta">
+            </label>
+        </div>
         <div class="tool-grid">
             {% for a in atalhos_ativos %}
             <a href="{{ url_for('dashboard', form_type=a.chave) }}" class="tool-card">
@@ -37,6 +42,7 @@
             </a>
             {% endfor %}
         </div>
+        <p class="studio-empty tools-empty" role="status" hidden>Nenhuma ferramenta encontrada.</p>
     </section>
 
     <section class="home-section" aria-labelledby="recent-title">

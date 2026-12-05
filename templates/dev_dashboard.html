@@ -59,9 +59,10 @@
         .rotulo-barra { font-size: .7rem; color: var(--tinta-suave); margin-top: .5rem; }
     </style>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css') }}" media="screen">
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/professor-ia.png') }}">
 </head>
-<body>
+<body class="studio-admin">
 <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
 <button class="mobile-menu no-print" type="button" aria-controls="menu-lateral" aria-expanded="false">☰ <span>Menu</span></button>
 <div class="container-fluid">
@@ -105,9 +106,12 @@
 
         <div class="col-md-9 col-lg-10" id="conteudo" tabindex="-1">
             <div class="conteudo-principal">
-                <div class="eyebrow">Central de Desenvolvimento</div>
-                <h3 class="fw-bold mb-1">Dashboard Técnico</h3>
-                <p class="text-muted small mb-4">Indicadores reais do sistema — sem números fictícios.</p>
+                <header class="studio-heading">
+                    <div class="eyebrow">Central de Desenvolvimento</div>
+                    <h1 class="fw-bold mb-1">Dashboard Técnico</h1>
+                    <p class="small">Indicadores reais do sistema — sem números fictícios.</p>
+                    <span class="studio-heading-emblem" aria-hidden="true"><i class="fa-solid fa-chart-line"></i></span>
+                </header>
 
                 <div class="painel-status">
                     <div class="item-status"><span class="dot-status {{ 'dot-verde' if status_banco else 'dot-vermelho' }}"></span> Banco de dados: {{ 'Operacional' if status_banco else 'Indisponível' }}</div>
