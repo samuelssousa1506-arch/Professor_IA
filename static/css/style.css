@@ -255,6 +255,7 @@ body {
     cursor: pointer;
 }
 .auth-form button:hover { background: var(--marinho); }
+.auth-admin-link { margin-top: 1rem; padding-top: .9rem; border-top: 1px solid var(--borda); font-size: .85rem; }
 .auth-switch { font-size: .93rem; margin-top: 1.4rem; }
 .auth-panel a { color: var(--azul-acao); text-underline-offset: .2em; font-weight: 700; }
 .auth-alert { padding: .8rem .85rem; border-radius: 8px; background: #fcece7; color: #8a321e; }

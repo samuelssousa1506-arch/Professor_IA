@@ -1,11 +1,11 @@
 {% extends 'auth.html' %}
-{% block title %}Entrar{% endblock %}
+{% block title %}{{ "Acesso administrativo" if administrador else "Entrar" }}{% endblock %}
 {% block form %}
-<h2 id="auth-title">Entre na sua conta</h2>
-<p class="auth-hint">Acesse seu espaço de trabalho.</p>
+<h2 id="auth-title">{{ "Acesso administrativo" if administrador else "Entre na sua conta" }}</h2>
+<p class="auth-hint">{{ "Entrada reservada ao proprietário do Professor IA." if administrador else "Acesse seu espaço de trabalho." }}</p>
 {% if erro %}<p class="auth-alert" role="alert">{{ erro }}</p>{% endif %}
 {% if sucesso %}<p class="auth-alert auth-success" role="status">{{ sucesso }}</p>{% endif %}
-<form method="POST" action="{{ url_for('login') }}" class="auth-form">
+<form method="POST" action="{{ url_for('login_administrador' if administrador else 'login') }}" class="auth-form">
     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
     <label for="email">E-mail</label>
     <input type="email" id="email" name="email" autocomplete="username" value="{{ request.form.get('email', '') }}" placeholder="nome@escola.com.br" required>
@@ -13,5 +13,10 @@
     <input type="password" id="senha" name="senha" autocomplete="current-password" required>
     <button type="submit">Entrar <span aria-hidden="true">→</span></button>
 </form>
+{% if administrador %}
+<p class="auth-switch"><a href="{{ url_for('login') }}">Voltar ao login</a></p>
+{% else %}
 <p class="auth-switch">Primeira vez aqui? <a href="{{ url_for('cadastro') }}">Crie sua conta</a></p>
+<p class="auth-admin-link"><a href="{{ url_for('login_administrador') }}">Acesso administrativo</a></p>
+{% endif %}
 {% endblock %}

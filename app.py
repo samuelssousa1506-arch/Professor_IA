@@ -1046,7 +1046,7 @@ def init_db():
     # A conta de desenvolvedor é provisionada apenas com credenciais de ambiente.
     # Isso evita credenciais padrão e não eleva contas por um e-mail fixo no código.
     email_desenvolvedor = os.environ.get("DEVELOPER_EMAIL", "").strip().lower()
-    senha_desenvolvedor = os.environ.get("DEVELOPER_PASSWORD", "")
+    senha_desenvolvedor = os.environ.get("DEVELOPER_PASSWORD", "").strip()
     if bool(email_desenvolvedor) != bool(senha_desenvolvedor):
         conn.close()
         raise RuntimeError("Configure DEVELOPER_EMAIL e DEVELOPER_PASSWORD juntos.")
@@ -2070,7 +2070,9 @@ def index():
     return redirect(url_for('inicio'))
 
 @app.route('/login', methods=['GET', 'POST'])
-def login():
+@app.route('/login/administrador', methods=['GET', 'POST'], endpoint='login_administrador',
+           defaults={'administrador': True})
+def login(administrador=False):
     erro = None
     sucesso = request.args.get('sucesso')
     if request.method == 'POST':
@@ -2082,12 +2084,16 @@ def login():
         cursor.execute("SELECT nome, escola, senha, role, ativo FROM usuarios WHERE LOWER(email) = ?", (email,))
         user = cursor.fetchone()
 
-        if user and check_password_hash(user[2], password):
+        conta_autorizada = not administrador or (
+            email == os.environ.get('DEVELOPER_EMAIL', '').strip().lower()
+            and user and user[3] == 'desenvolvedor'
+        )
+        if conta_autorizada and user and check_password_hash(user[2], password):
             if not user[4]:  # ativo == 0
                 conn.close()
                 registrar_log(email, user[0], 'Autenticação', 'Tentativa de login', 'Conta desativada', status='erro')
                 erro = "Esta conta foi desativada. Entre em contato com o administrador."
-                return render_template('login.html', erro=erro, sucesso=sucesso)
+                return render_template('login.html', erro=erro, sucesso=sucesso, administrador=administrador)
 
             session.clear()
             session.permanent = True
@@ -2098,12 +2104,12 @@ def login():
             session['user_role'] = user[3] or 'professor'
             conn.close()
             registrar_log(email, user[0], 'Autenticação', 'Login', status='sucesso')
-            return redirect(url_for('inicio'))
+            return redirect(url_for('central_desenvolvimento' if administrador else 'inicio'))
         else:
             conn.close()
             registrar_log(email, '', 'Autenticação', 'Tentativa de login', 'Credenciais inválidas', status='erro')
             erro = "E-mail ou senha incorretos."
-    return render_template('login.html', erro=erro, sucesso=sucesso)
+    return render_template('login.html', erro=erro, sucesso=sucesso, administrador=administrador)
 
 @app.route('/cadastro', methods=['GET', 'POST'])
 def cadastro():
