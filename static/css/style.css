@@ -160,26 +160,30 @@ body {
     background: radial-gradient(ellipse at 100% 90%, #184577, #0c1d3d 64%);
     color: #fffdf5;
 }
-.auth-brand {
+.marca-professor {
     display: inline-flex;
-    align-items: center;
     align-self: flex-start;
-    gap: .7rem;
-    color: inherit;
+    align-items: center;
+    gap: .55rem;
+    max-width: 100%;
+    color: #fffdf5;
     text-decoration: none;
-    font-weight: 700;
-    font-size: 1.15rem;
 }
-.auth-brand span {
-    display: grid;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    border-radius: 12px;
-    background: var(--dourado-claro);
-    color: var(--marinho);
-    font: 600 1.5rem 'Fraunces', Georgia, serif;
+.marca-professor:hover { color: #fff; }
+.marca-professor:focus-visible { outline-color: var(--dourado-claro); }
+.marca-professor img { flex: 0 0 auto; width: clamp(32px, 3.1vw, 44px); height: auto; }
+.marca-professor-texto { display: grid; gap: .24rem; }
+.marca-professor-nome {
+    font: 600 1.25rem/1 'Fraunces', Georgia, serif;
+    letter-spacing: -.025em;
 }
+.marca-professor-nome em { color: var(--dourado-claro); }
+.marca-professor-assinatura {
+    color: var(--dourado-claro);
+    font: 500 .74rem/1.2 'DM Sans', system-ui, sans-serif;
+}
+.sidebar-brand .marca-professor-nome { font-size: 1.1rem; }
+
 .auth-message { max-width: 39rem; padding: 4rem 0; }
 .auth-message h1 {
     max-width: 12ch;

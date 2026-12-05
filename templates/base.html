@@ -215,19 +215,12 @@
     </style>
     {% block head %}{% endblock %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/professor-ia.png') }}">
 </head>
 <body>
     <nav class="navbar navbar-premium no-print">
         <div class="container-fluid d-flex justify-content-between align-items-center">
-            <a href="/" class="brand-text d-flex align-items-center gap-2">
-                <span class="brand-icon-box">
-                    <i class="fa-solid fa-graduation-cap"></i>
-                </span>
-                <span>Professor <span class="marca-ia">IA</span></span>
-                <span class="selo-legal d-none d-md-inline-flex ms-2">
-                    <i class="fa-solid fa-shield-halved"></i> BNCC · LDB · DCTMA
-                </span>
-            </a>
+            {% include '_marca.html' %}
             <div class="d-flex align-items-center gap-3">
                 {% if session.user_role == 'desenvolvedor' %}
                 <a href="{{ url_for('central_desenvolvimento') }}" class="btn btn-sm fw-bold px-3 py-2 rounded-3" style="background: linear-gradient(135deg, #4c1d95, #6d28d9); color: #fff; border: none;" title="Central de Desenvolvimento">

@@ -192,6 +192,7 @@
         .estado-vazio-mini { text-align: center; padding: 1.75rem 1rem; color: var(--tinta-suave); font-size: .85rem; }
     </style>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/professor-ia.png') }}">
 </head>
 <body>
 <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
@@ -201,10 +202,7 @@
         <!-- BARRA LATERAL -->
         <div class="col-md-3 col-lg-2 sidebar no-print" id="menu-lateral">
             <div class="sidebar-brand">
-                <div class="d-flex align-items-center">
-                    <span class="icone"><i class="fa-solid fa-graduation-cap"></i></span>
-                    <h5>{{ app_name }}</h5>
-                </div>
+                {% include '_marca.html' %}
 
             </div>
 
