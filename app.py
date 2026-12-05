@@ -27,6 +27,8 @@ from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 from htmldocx import HtmlToDocx
 from xhtml2pdf import pisa
+from pypdf import PdfReader, PdfWriter
+from reportlab.pdfgen import canvas
 from bs4 import BeautifulSoup
 
 from persistence import DatabaseError, IntegrityError, adicionar_coluna, conectar
@@ -883,12 +885,22 @@ def _dividir_corpo_documento(html, tipo_modulo):
     return (str(instrucoes.extract()) if instrucoes else ''), soup
 
 
-def gerar_docx(titulo, escola, professor, html_conteudo, tipo_modulo='', disciplina='', ano='', logo=''):
+def gerar_docx(titulo, escola, professor, html_conteudo, tipo_modulo='', disciplina='', ano='', logo='', colunas=2):
     documento = Document()
     secao = documento.sections[0]
     secao.page_width, secao.page_height = Mm(210), Mm(297)
     secao.left_margin = secao.right_margin = Mm(15)
     secao.top_margin, secao.bottom_margin = Mm(12), Mm(13)
+    moldura = OxmlElement('w:pgBorders')
+    moldura.set(qn('w:offsetFrom'), 'page')
+    for lado in ('top', 'left', 'bottom', 'right'):
+        borda = OxmlElement(f'w:{lado}')
+        borda.set(qn('w:val'), 'double')
+        borda.set(qn('w:sz'), '24')
+        borda.set(qn('w:space'), '12')
+        borda.set(qn('w:color'), '17265A' if lado in ('top', 'bottom') else 'C89B42')
+        moldura.append(borda)
+    secao._sectPr.insert_element_before(moldura, 'w:lnNumType', 'w:pgNumType', 'w:cols', 'w:docGrid')
     normal = documento.styles['Normal']
     normal.font.name = 'Georgia'
     normal.font.size = Pt(10.5)
@@ -917,7 +929,7 @@ def gerar_docx(titulo, escola, professor, html_conteudo, tipo_modulo='', discipl
         instrucoes_word.text = BeautifulSoup(instrucoes, 'html.parser').get_text(' ', strip=True)
         _sombrear(instrucoes_word._tc.get_or_add_tcPr(), 'FAF2DF')
 
-    if tipo_modulo in MODULOS_QUESTOES and corpo.select_one('.questao-item'):
+    if colunas == 2 and tipo_modulo in MODULOS_QUESTOES and corpo.select_one('.questao-item'):
         secao_questoes = documento.add_section(WD_SECTION.CONTINUOUS)
         _definir_colunas_secao(secao_questoes, 2)
         secao_questoes._sectPr.find(qn('w:cols')).set(qn('w:sep'), '1')
@@ -993,10 +1005,10 @@ def gerar_docx(titulo, escola, professor, html_conteudo, tipo_modulo='', discipl
     return buffer
 
 
-def gerar_pdf(titulo, escola, professor, html_conteudo, tipo_modulo='', disciplina='', ano='', logo=''):
+def gerar_pdf(titulo, escola, professor, html_conteudo, tipo_modulo='', disciplina='', ano='', logo='', colunas=2):
     dados = dados_cabecalho(titulo, escola, professor, tipo_modulo, disciplina, ano, logo)
     instrucoes, corpo = _dividir_corpo_documento(html_conteudo, tipo_modulo)
-    duas_colunas = tipo_modulo in MODULOS_QUESTOES and corpo.select_one('.questao-item') is not None
+    duas_colunas = colunas == 2 and tipo_modulo in MODULOS_QUESTOES and corpo.select_one('.questao-item') is not None
     return _render_documento_pdf(dados, str(corpo), instrucoes, duas_colunas)
 
 
@@ -1016,7 +1028,29 @@ def _render_documento_pdf(cabecalho, corpo, instrucoes='', duas_colunas=False):
     if resultado.err:
         raise ValueError('Falha ao montar o PDF.')
     buffer.seek(0)
-    return buffer
+    documento = PdfWriter(clone_from=buffer)
+    fundos = {}
+    for pagina in documento.pages:
+        tamanho = (float(pagina.mediabox.width), float(pagina.mediabox.height))
+        if tamanho not in fundos:
+            largura, altura = tamanho
+            camada = BytesIO()
+            pagina_moldura = canvas.Canvas(camada, pagesize=tamanho)
+            pagina_moldura.setFillColor('#17265A')
+            for x, y, w, h in ((4, 4, 7, altura - 8), (largura - 11, 4, 7, altura - 8),
+                               (4, altura - 16, largura - 8, 12), (4, 4, largura - 8, 8)):
+                pagina_moldura.rect(x, y, w, h, fill=1, stroke=0)
+            pagina_moldura.setStrokeColor('#C89B42')
+            pagina_moldura.setLineWidth(1.6)
+            pagina_moldura.rect(11, 12, largura - 22, altura - 28, fill=0)
+            pagina_moldura.save()
+            camada.seek(0)
+            fundos[tamanho] = PdfReader(camada).pages[0]
+        pagina.merge_page(fundos[tamanho])
+    saida = BytesIO()
+    documento.write(saida)
+    saida.seek(0)
+    return saida
 
 
 # =====================================================================
@@ -1067,6 +1101,7 @@ def init_db():
     # Migração segura: adiciona a coluna info_pedagogica se o banco já existia sem ela
     adicionar_coluna(conn, "ALTER TABLE materiais ADD COLUMN info_pedagogica TEXT")
     adicionar_coluna(conn, "ALTER TABLE materiais ADD COLUMN logo_escola TEXT")
+    adicionar_coluna(conn, "ALTER TABLE materiais ADD COLUMN layout_colunas INTEGER")
 
     # -----------------------------------------------------------------
     # MIGRAÇÃO v2.0 — BIBLIOTECA 2.0 (pastas)
@@ -2386,6 +2421,7 @@ def dashboard():
     mensagem_geracao = None
     info_pedagogica = ""
     logo_escola = ''
+    layout_colunas = 1 if request.form.get('layout_colunas') == '1' else 2
     if request.method == 'POST' and request.form.get('incluir_logo') == '1':
         arquivo = request.files.get('logo_escola')
         try:
@@ -2464,11 +2500,11 @@ def dashboard():
                 with closing(conectar(DATABASE_PATH)) as conn, conn:
                     cursor = conn.execute(
                         """INSERT INTO materiais
-                           (usuario_email, tipo_modulo, titulo, disciplina, ano, conteudo_html, favorito, criado_em, info_pedagogica, logo_escola)
-                           VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?) RETURNING id""",
+                           (usuario_email, tipo_modulo, titulo, disciplina, ano, conteudo_html, favorito, criado_em, info_pedagogica, logo_escola, layout_colunas)
+                           VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?) RETURNING id""",
                         (
                             session.get('user_email', ''), config_modulo['nome'], tema or config_modulo['nome'],
-                            disciplina, ano, conteudo, datetime.now().strftime('%d/%m/%Y %H:%M'), info_pedagogica, logo_escola
+                            disciplina, ano, conteudo, datetime.now().strftime('%d/%m/%Y %H:%M'), info_pedagogica, logo_escola, layout_colunas
                         ),
                     )
                     material_id = cursor.fetchone()[0]
@@ -2484,6 +2520,7 @@ def dashboard():
         conteudo=estilizar_questoes(conteudo, com_respostas=config_modulo['nome'] in MODULOS_QUESTOES),
         cabecalho=dados_cabecalho(tema, session.get('user_school'), session.get('user_name'),
                                   config_modulo['nome'], disciplina, ano, logo_escola),
+        layout_colunas=layout_colunas,
         tem_gabarito=bool(BeautifulSoup(info_pedagogica or '', 'html.parser').select_one('.gabarito-tela')),
         mensagem_geracao=mensagem_geracao,
         material_id=material_id,
@@ -2553,7 +2590,7 @@ def exportar_material(material_id, formato):
     nome_arquivo_base = re.sub(r'[^a-zA-Z0-9]+', '_', titulo)[:60] or 'documento'
 
     if formato == 'docx':
-        buffer = gerar_docx(titulo, escola, professor, sanitizar_html_seguro(material['conteudo_html']), material['tipo_modulo'], material['disciplina'], material['ano'], material['logo_escola'])
+        buffer = gerar_docx(titulo, escola, professor, sanitizar_html_seguro(material['conteudo_html']), material['tipo_modulo'], material['disciplina'], material['ano'], material['logo_escola'], material['layout_colunas'] or 2)
         return send_file(
             buffer, as_attachment=True, download_name=f"{nome_arquivo_base}.docx",
             mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document'
@@ -2567,7 +2604,7 @@ def exportar_material(material_id, formato):
         return send_file(_render_documento_pdf(cabecalho, str(gabarito)), mimetype='application/pdf',
                          download_name=f'{nome_arquivo_base}_gabarito.pdf')
     elif formato == 'pdf':
-        buffer = gerar_pdf(titulo, escola, professor, sanitizar_html_seguro(material['conteudo_html']), material['tipo_modulo'], material['disciplina'], material['ano'], material['logo_escola'])
+        buffer = gerar_pdf(titulo, escola, professor, sanitizar_html_seguro(material['conteudo_html']), material['tipo_modulo'], material['disciplina'], material['ano'], material['logo_escola'], material['layout_colunas'] or 2)
         return send_file(buffer, as_attachment=True, download_name=f"{nome_arquivo_base}.pdf", mimetype='application/pdf')
     else:
         return redirect(url_for('dashboard'))
@@ -2727,13 +2764,13 @@ def duplicar_material(material_id):
 
     if original:
         cursor.execute('''
-            INSERT INTO materiais (usuario_email, tipo_modulo, titulo, disciplina, ano, conteudo_html, info_pedagogica, favorito, criado_em, pasta_id, logo_escola)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?) RETURNING id
+            INSERT INTO materiais (usuario_email, tipo_modulo, titulo, disciplina, ano, conteudo_html, info_pedagogica, favorito, criado_em, pasta_id, logo_escola, layout_colunas)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?) RETURNING id
         ''', (
             email, original['tipo_modulo'], f"{original['titulo']} (Cópia)",
             original['disciplina'], original['ano'], original['conteudo_html'],
             original['info_pedagogica'], datetime.now().strftime('%d/%m/%Y %H:%M:%S'),
-            original['pasta_id'], original['logo_escola']
+            original['pasta_id'], original['logo_escola'], original['layout_colunas']
         ))
         novo_id = cursor.fetchone()[0]
         conn.commit()

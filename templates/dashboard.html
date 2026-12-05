@@ -390,7 +390,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/professor-ia.png') }}">
 </head>
-<body class="workspace-page">
+<body class="workspace-page{% if conteudo %} documento-impressao{% endif %}">
 <a class="skip-link" href="#form-geracao">Pular para o conteúdo</a>
 <button class="mobile-menu no-print" type="button" aria-controls="menu-lateral" aria-expanded="false">☰ <span>Menu</span></button>
 
@@ -729,6 +729,16 @@
                 </div>
                 {% endif %}
 
+                {% if form_type in ('avaliacoes', 'atividades', 'simulados') %}
+                <div class="mb-3">
+                    <label class="form-label-premium" for="layout-colunas">DIAGRAMAÇÃO DAS QUESTÕES</label>
+                    <select id="layout-colunas" name="layout_colunas" class="form-select form-control-premium">
+                        <option value="1"{% if layout_colunas == 1 %} selected{% endif %}>Sem divisão · largura inteira</option>
+                        <option value="2"{% if layout_colunas == 2 %} selected{% endif %}>Duas colunas</option>
+                    </select>
+                </div>
+                {% endif %}
+
                 <details class="border rounded-3 p-2 mb-2">
                     <summary class="fw-semibold small">Brasão da escola (opcional)</summary>
                     <div class="form-check mt-2">
@@ -813,7 +823,7 @@
 
             <div class="tab-content">
             <div class="tab-pane fade show active" id="tab-prova" role="tabpanel">
-            <div class="preview-container documento-folha">
+            <div class="preview-container documento-folha{% if layout_colunas == 1 %} documento-coluna-unica{% endif %}">
                 {% include '_documento_cabecalho.html' %}
                 <div class="conteudo-pedagogico-real{% if form_type == 'atividades' %} documento-corpo-questoes{% endif %}" id="conteudo-editavel">
                     {{ conteudo|safe }}

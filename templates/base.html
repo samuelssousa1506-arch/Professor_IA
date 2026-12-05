@@ -217,7 +217,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/professor-ia.png') }}">
 </head>
-<body class="workspace-page">
+<body class="workspace-page{% block body_class %}{% endblock %}">
     <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
     <button class="mobile-menu no-print" type="button" aria-controls="menu-lateral" aria-expanded="false"><i class="fa-solid fa-bars" aria-hidden="true"></i> Menu</button>
     <div class="workspace-shell">
