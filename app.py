@@ -278,20 +278,17 @@ def sanitizar_html_seguro(html):
     )
     return limpo
 
-def obter_fallback_pedagogico(erro_adicional=""):
-    sobrecarga = "503" in erro_adicional and ("UNAVAILABLE" in erro_adicional or "overloaded" in erro_adicional.lower() or "high demand" in erro_adicional.lower())
-    limite_requisicoes = "429" in erro_adicional
-    falha_conexao = "Falha de conexão física" in erro_adicional or "timed out" in erro_adicional.lower() or "timeout" in erro_adicional.lower()
-
-    if sobrecarga:
-        mensagem_principal = "Os servidores de IA estão temporariamente sobrecarregados (alta demanda no momento). O sistema já tentou os provedores configurados automaticamente, mas nenhum respondeu a tempo. Isso normalmente se resolve em poucos minutos — tente gerar novamente."
-    elif limite_requisicoes:
-        mensagem_principal = "Foi atingido um limite de requisições em um dos provedores de IA configurados. Aguarde um instante antes de tentar novamente, ou verifique sua cota no painel do provedor correspondente."
-    elif falha_conexao:
-        mensagem_principal = "O sistema não conseguiu estabelecer conexão com os servidores de IA a tempo (timeout de rede). Isso pode ser uma instabilidade temporária de rede — tente gerar novamente em alguns instantes."
-    else:
-        mensagem_principal = "Não foi possível gerar o material. Tente novamente em instantes."
-    return mensagem_principal
+def obter_fallback_pedagogico(falhas):
+    codigos = {codigo for _, codigo in falhas}
+    if not falhas:
+        return 'A geração por IA ainda não foi configurada. Entre em contato com a administração.'
+    if 429 in codigos:
+        return 'A IA atingiu o limite de uso. Aguarde a renovação da cota ou fale com a administração.'
+    if codigos & {503, 502, 504, 'timeout'}:
+        return 'O serviço de IA está temporariamente indisponível. Seus dados continuam no formulário para tentar novamente.'
+    if codigos & {401, 402, 403, 'chave'}:
+        return 'O acesso aos serviços de IA está bloqueado. A administração precisa verificar as chaves e a cota dos provedores.'
+    return 'Não foi possível gerar o material. Tente novamente em instantes.'
 
 
 def limpar_chave_gemini(chave_bruta):
@@ -656,7 +653,8 @@ def executar_geracao_ia(**kwargs):
     }
 
     def _extrair_texto_gemini(resultado):
-        return resultado['candidates'][0]['content']['parts'][0]['text']
+        partes = resultado['candidates'][0]['content']['parts']
+        return ''.join(parte.get('text', '') for parte in partes if not parte.get('thought'))
 
     def _extrair_texto_mistral(resultado):
         return resultado['choices'][0]['message']['content']
@@ -669,8 +667,8 @@ def executar_geracao_ia(**kwargs):
             "extrair": _extrair_texto_gemini, "ativo": bool(chave_limpa),
         },
         {
-            "nome": "gemini-2.5-flash-lite",
-            "url": f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent",
+            "nome": "gemini-3.5-flash-lite",
+            "url": f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
             "headers": headers_gemini, "payload": payload_gemini,
             "extrair": _extrair_texto_gemini, "ativo": bool(chave_limpa),
         },
@@ -684,7 +682,7 @@ def executar_geracao_ia(**kwargs):
 
     MAX_TENTATIVAS_POR_PROVEDOR = 2
     prazo = time.monotonic() + 100
-    ultimo_erro = "Nenhum provedor de IA configurado."
+    falhas = []
     quantidade_incorreta = False
 
     for provedor in PROVEDORES_EM_CASCATA:
@@ -736,7 +734,7 @@ def executar_geracao_ia(**kwargs):
                         itens = BeautifulSoup(texto_gerado, 'html.parser').select('div.questao-item')
                         if len(itens) != quantidade_esperada:
                             quantidade_incorreta = True
-                            ultimo_erro = f"Quantidade incorreta de questões: {len(itens)} de {quantidade_esperada}."
+                            falhas.append((provedor['nome'], f"questões {len(itens)}/{quantidade_esperada}"))
                             registrar_requisicao_ia(tipo_modulo, provedor['nome'], False, _duracao_ms)
                             continue
 
@@ -752,33 +750,36 @@ def executar_geracao_ia(**kwargs):
 
                 registrar_requisicao_ia(tipo_modulo, provedor['nome'], False, _duracao_ms)
 
-                # Erros temporários: sobrecarga (503) ou limite de requisições (429).
-                # Tenta de novo no mesmo provedor com backoff progressivo antes de trocar.
-                if response.status_code in (503, 429):
-                    ultimo_erro = f"Código {response.status_code} - Provedor {provedor['nome']}"
-                    if tentativa < MAX_TENTATIVAS_POR_PROVEDOR:
-                        time.sleep(2 * tentativa)
-                        continue
-                    break  # esgotou tentativas neste provedor -> tenta o próximo da cascata
-
-                # Erro definitivo (ex.: 400, 404) — não adianta insistir neste provedor,
-                # mas ainda vale tentar o próximo da cascata, caso exista.
-                ultimo_erro = f"Código {response.status_code} - Provedor {provedor['nome']}"
+                codigo = response.status_code
+                if codigo == 400:
+                    try:
+                        erro_api = response.json().get('error', {})
+                        if any(detalhe.get('reason') == 'API_KEY_INVALID'
+                               for detalhe in erro_api.get('details', []) if isinstance(detalhe, dict)):
+                            codigo = 'chave'
+                    except (ValueError, AttributeError):
+                        pass
+                falhas.append((provedor['nome'], codigo))
+                if codigo in (429, 502, 503, 504) and tentativa < MAX_TENTATIVAS_POR_PROVEDOR:
+                    time.sleep(2 * tentativa)
+                    continue
                 break
 
-            except Exception as e:
+            except Exception as erro:
                 _duracao_ms = int((time.time() - _inicio_requisicao) * 1000)
                 registrar_requisicao_ia(tipo_modulo, provedor['nome'], False, _duracao_ms)
-                ultimo_erro = f"Falha de conexão física - Provedor {provedor['nome']}: {type(e).__name__}"
+                codigo = 'timeout' if isinstance(erro, requests.Timeout) else type(erro).__name__
+                falhas.append((provedor['nome'], codigo))
                 if tentativa < MAX_TENTATIVAS_POR_PROVEDOR:
                     time.sleep(2 * tentativa)
                     continue
-                break  # esgotou tentativas neste provedor -> tenta o próximo da cascata
+                break
 
-    registrar_erro(tipo_modulo, usuario_email, ultimo_erro + " (cascata de provedores esgotada)", nivel='atencao')
+    resumo = '; '.join(f'{nome}: {codigo}' for nome, codigo in dict.fromkeys(falhas))
+    registrar_erro(tipo_modulo, usuario_email, resumo or 'Nenhum provedor de IA configurado.', nivel='atencao')
     if quantidade_incorreta:
         return f'A IA não conseguiu entregar as {quantidade_esperada} questões solicitadas. Tente gerar novamente.', '', False
-    return obter_fallback_pedagogico(ultimo_erro), '', False
+    return obter_fallback_pedagogico(falhas), '', False
 
 # =====================================================================
 # EXPORTAÇÃO — DOCX e PDF (preservando cabeçalhos, tabelas, listas, negrito)
