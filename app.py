@@ -2,6 +2,7 @@ import os
 import secrets
 import re
 import sqlite3
+
 import random
 import time
 import requests
@@ -25,6 +26,8 @@ from docx.oxml import OxmlElement
 from htmldocx import HtmlToDocx
 from xhtml2pdf import pisa
 from bs4 import BeautifulSoup
+
+from persistence import DatabaseError, IntegrityError, adicionar_coluna, conectar
 
 load_dotenv()
 app = Flask(__name__)
@@ -61,7 +64,7 @@ def verificar_csrf():
 def atualizar_conta_da_sessao():
     if not session.get('logged_in'):
         return
-    with closing(sqlite3.connect(DATABASE_PATH)) as conn:
+    with closing(conectar(DATABASE_PATH)) as conn:
         conta = conn.execute(
             "SELECT nome, escola, role, ativo FROM usuarios WHERE LOWER(email) = ?",
             (session.get('user_email'),),
@@ -953,7 +956,7 @@ def gerar_pdf(titulo, escola, professor, html_conteudo, tipo_modulo='', discipli
 # INICIALIZAÇÃO DO BANCO DE DADOS (SQLite)
 # =====================================================================
 def init_db():
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH, inicializacao=True)
     cursor = conn.cursor()
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS usuarios (
@@ -995,10 +998,7 @@ def init_db():
     ''')
 
     # Migração segura: adiciona a coluna info_pedagogica se o banco já existia sem ela
-    try:
-        cursor.execute("ALTER TABLE materiais ADD COLUMN info_pedagogica TEXT")
-    except sqlite3.OperationalError:
-        pass  # coluna já existe
+    adicionar_coluna(conn, "ALTER TABLE materiais ADD COLUMN info_pedagogica TEXT")
 
     # -----------------------------------------------------------------
     # MIGRAÇÃO v2.0 — BIBLIOTECA 2.0 (pastas)
@@ -1011,10 +1011,7 @@ def init_db():
             criado_em TEXT
         )
     ''')
-    try:
-        cursor.execute("ALTER TABLE materiais ADD COLUMN pasta_id INTEGER")
-    except sqlite3.OperationalError:
-        pass  # coluna já existe
+    adicionar_coluna(conn, "ALTER TABLE materiais ADD COLUMN pasta_id INTEGER")
 
     # -----------------------------------------------------------------
     # MIGRAÇÃO v2.0 — FUNDAÇÃO (aditiva, nunca apaga dados existentes)
@@ -1028,10 +1025,7 @@ def init_db():
         "ALTER TABLE usuarios ADD COLUMN updated_at TEXT",
     ]
     for comando in migracoes_usuarios:
-        try:
-            cursor.execute(comando)
-        except sqlite3.OperationalError:
-            pass  # coluna já existe — não faz nada
+        adicionar_coluna(conn, comando)
 
     agora = datetime.now().strftime('%d/%m/%Y %H:%M:%S')
     # Preenche created_at/updated_at só onde ainda estiver vazio (contas antigas
@@ -1124,7 +1118,7 @@ def init_db_dev():
     """Tabelas da Central de Desenvolvimento — separado de init_db() para deixar
     claro que são aditivas e específicas dessa área técnica, sem mexer no schema
     principal do sistema."""
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH, inicializacao=True)
     cursor = conn.cursor()
 
     cursor.execute('''
@@ -1219,10 +1213,7 @@ def init_db_dev():
     # Marca de "professor beta" — usada pelas Feature Flags. A tela para o
     # Desenvolvedor escolher quais professores são beta fica pra fase de
     # Usuários e Permissões; por padrão ninguém é beta ainda.
-    try:
-        cursor.execute("ALTER TABLE usuarios ADD COLUMN beta_tester INTEGER NOT NULL DEFAULT 0")
-    except sqlite3.OperationalError:
-        pass
+    adicionar_coluna(conn, "ALTER TABLE usuarios ADD COLUMN beta_tester INTEGER NOT NULL DEFAULT 0")
 
     conn.commit()
     conn.close()
@@ -1240,7 +1231,7 @@ FUNCIONALIDADES_CONTROLAVEIS['Biblioteca'] = 'Biblioteca'
 FUNCIONALIDADES_CONTROLAVEIS['Banco de Questões'] = 'Banco de Questões'
 
 def _semear_feature_toggles():
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute("SELECT chave FROM feature_toggles")
     existentes = {row[0] for row in cursor.fetchall()}
@@ -1248,7 +1239,7 @@ def _semear_feature_toggles():
     for chave in FUNCIONALIDADES_CONTROLAVEIS:
         if chave not in existentes:
             cursor.execute(
-                "INSERT INTO feature_toggles (chave, nome_exibicao, ativo, atualizado_em, atualizado_por) VALUES (?, ?, 1, ?, ?)",
+                "INSERT INTO feature_toggles (chave, nome_exibicao, ativo, atualizado_em, atualizado_por) VALUES (?, ?, 1, ?, ?) ON CONFLICT (chave) DO NOTHING",
                 (chave, chave, agora, 'Sistema (padrão)')
             )
     conn.commit()
@@ -1261,7 +1252,7 @@ def funcionalidade_esta_ativa(nome_modulo):
     (retorna True) só em erro genuíno de banco — nunca queremos derrubar o
     sistema inteiro por causa de uma checagem de feature toggle."""
     try:
-        conn = sqlite3.connect(DATABASE_PATH)
+        conn = conectar(DATABASE_PATH)
         cursor = conn.cursor()
         cursor.execute("SELECT ativo FROM feature_toggles WHERE chave = ?", (nome_modulo,))
         row = cursor.fetchone()
@@ -1275,7 +1266,7 @@ def funcionalidade_esta_ativa(nome_modulo):
 def obter_modulos_desativados():
     """Usado pelos templates para acinzentar módulos desligados no menu."""
     try:
-        conn = sqlite3.connect(DATABASE_PATH)
+        conn = conectar(DATABASE_PATH)
         cursor = conn.cursor()
         cursor.execute("SELECT chave FROM feature_toggles WHERE ativo = 0")
         desativados = {row[0] for row in cursor.fetchall()}
@@ -1295,7 +1286,7 @@ FEATURE_FLAGS_PADRAO = {
 }
 
 def _semear_feature_flags():
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute("SELECT chave FROM feature_flags")
     existentes = {row[0] for row in cursor.fetchall()}
@@ -1307,7 +1298,7 @@ def _semear_feature_flags():
             # esconder algo que os professores já usam.
             cursor.execute('''
                 INSERT INTO feature_flags (chave, nome_exibicao, descricao, habilitado_desenvolvedor, habilitado_beta, habilitado_todos, atualizado_em, atualizado_por)
-                VALUES (?, ?, ?, 1, 1, 1, ?, ?)
+                VALUES (?, ?, ?, 1, 1, 1, ?, ?) ON CONFLICT (chave) DO NOTHING
             ''', (chave, cfg['nome_exibicao'], cfg['descricao'], agora, 'Sistema (padrão)'))
     conn.commit()
     conn.close()
@@ -1318,7 +1309,7 @@ def usuario_tem_acesso_flag(chave_flag):
     """True se a flag não existir (feature normal, sem controle), ou se o
     usuário logado se enquadrar em algum público habilitado para ela."""
     try:
-        conn = sqlite3.connect(DATABASE_PATH)
+        conn = conectar(DATABASE_PATH)
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
         cursor.execute("SELECT * FROM feature_flags WHERE chave = ?", (chave_flag,))
@@ -1335,7 +1326,7 @@ def usuario_tem_acesso_flag(chave_flag):
         if flag['habilitado_beta']:
             email = session.get('user_email', '')
             if email:
-                conn = sqlite3.connect(DATABASE_PATH)
+                conn = conectar(DATABASE_PATH)
                 cursor = conn.cursor()
                 cursor.execute("SELECT beta_tester FROM usuarios WHERE email = ?", (email,))
                 row = cursor.fetchone()
@@ -1380,7 +1371,7 @@ def validar_prompt_template(template_texto, contexto_exemplo):
 
 def registrar_requisicao_ia(modulo, provedor, sucesso, duracao_ms, tokens_entrada=None, tokens_saida=None):
     try:
-        conn = sqlite3.connect(DATABASE_PATH)
+        conn = conectar(DATABASE_PATH)
         cursor = conn.cursor()
         cursor.execute('''
             INSERT INTO ai_requisicoes (modulo, provedor, sucesso, duracao_ms, tokens_entrada, tokens_saida, criado_em)
@@ -1478,7 +1469,7 @@ ESTRUTURA OBRIGATÓRIA DO DOCUMENTO, NESTA ORDEM EXATA, cada uma como <h5 class=
 def obter_prompt_ativo(modulo_chave):
     """Busca o template ativo no banco. Se ainda não existir (primeira vez),
     semeia com o padrão de fábrica — nunca sobrescreve uma versão já salva."""
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM ai_prompts WHERE modulo_chave = ?", (modulo_chave,))
@@ -1494,15 +1485,16 @@ def obter_prompt_ativo(modulo_chave):
     agora = datetime.now().strftime('%d/%m/%Y %H:%M:%S')
     cursor.execute('''
         INSERT INTO ai_prompts (modulo_chave, nome_exibicao, template, variaveis_disponiveis, versao, atualizado_em, atualizado_por)
-        VALUES (?, ?, ?, ?, 1, ?, ?)
+        VALUES (?, ?, ?, ?, 1, ?, ?) ON CONFLICT (modulo_chave) DO NOTHING
     ''', (modulo_chave, padrao['nome_exibicao'], padrao['template'], ','.join(padrao['variaveis']), agora, 'Sistema (padrão de fábrica)'))
-    cursor.execute('''
-        INSERT INTO ai_prompt_versions (modulo_chave, versao, template, criado_em, criado_por)
-        VALUES (?, 1, ?, ?, ?)
-    ''', (modulo_chave, padrao['template'], agora, 'Sistema (padrão de fábrica)'))
+    if cursor.rowcount:
+        cursor.execute('''
+            INSERT INTO ai_prompt_versions (modulo_chave, versao, template, criado_em, criado_por)
+            VALUES (?, 1, ?, ?, ?)
+        ''', (modulo_chave, padrao['template'], agora, 'Sistema (padrão de fábrica)'))
     conn.commit()
     conn.close()
-    return padrao['template']
+    return obter_prompt_ativo(modulo_chave)
 
 def registrar_log(usuario_email, nome_usuario, modulo, acao, detalhes='', status='sucesso'):
     """Registra uma ação no histórico técnico (Logs do Sistema). Nunca deve
@@ -1510,7 +1502,7 @@ def registrar_log(usuario_email, nome_usuario, modulo, acao, detalhes='', status
     silencioso: perder um log é aceitável, quebrar a geração de um material
     para o professor não é."""
     try:
-        conn = sqlite3.connect(DATABASE_PATH)
+        conn = conectar(DATABASE_PATH)
         cursor = conn.cursor()
         cursor.execute('''
             INSERT INTO system_logs (usuario_email, nome_usuario, modulo, acao, detalhes, status, criado_em)
@@ -1524,7 +1516,7 @@ def registrar_log(usuario_email, nome_usuario, modulo, acao, detalhes='', status
 def registrar_erro(modulo, usuario_email, mensagem, nivel='aviso'):
     """Registra uma falha na Central de Erros. nivel: 'info' | 'aviso' | 'atencao' | 'critico'."""
     try:
-        conn = sqlite3.connect(DATABASE_PATH)
+        conn = conectar(DATABASE_PATH)
         cursor = conn.cursor()
         cursor.execute('''
             INSERT INTO system_errors (modulo, usuario_email, mensagem, nivel, status, criado_em)
@@ -1680,7 +1672,7 @@ def dev_laboratorio():
 @app.route('/desenvolvedor/funcionalidades')
 @requer_desenvolvedor
 def dev_funcionalidades():
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM feature_toggles ORDER BY nome_exibicao")
@@ -1691,7 +1683,7 @@ def dev_funcionalidades():
 @app.route('/desenvolvedor/funcionalidades/<string:chave>/alternar', methods=['POST'])
 @requer_desenvolvedor
 def dev_alternar_funcionalidade(chave):
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute("SELECT ativo, nome_exibicao FROM feature_toggles WHERE chave = ?", (chave,))
     row = cursor.fetchone()
@@ -1713,7 +1705,7 @@ def dev_alternar_funcionalidade(chave):
 @app.route('/desenvolvedor/feature-flags')
 @requer_desenvolvedor
 def dev_feature_flags():
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM feature_flags ORDER BY nome_exibicao")
@@ -1729,7 +1721,7 @@ def dev_alternar_feature_flag(chave):
     alvo = request.form.get('alvo', '')
     coluna = {'desenvolvedor': 'habilitado_desenvolvedor', 'beta': 'habilitado_beta', 'todos': 'habilitado_todos'}.get(alvo)
     if coluna:
-        conn = sqlite3.connect(DATABASE_PATH)
+        conn = conectar(DATABASE_PATH)
         cursor = conn.cursor()
         cursor.execute(f"SELECT {coluna}, nome_exibicao FROM feature_flags WHERE chave = ?", (chave,))
         row = cursor.fetchone()
@@ -1784,7 +1776,7 @@ def _parse_data_log(texto):
 @app.route('/desenvolvedor/dashboard-tecnico')
 @requer_desenvolvedor
 def dev_dashboard_tecnico():
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
@@ -1836,7 +1828,7 @@ def dev_dashboard_tecnico():
 
     # Status do banco de dados — checagem real, não suposição
     try:
-        conn_teste = sqlite3.connect(DATABASE_PATH)
+        conn_teste = conectar(DATABASE_PATH)
         conn_teste.execute("SELECT 1")
         conn_teste.close()
         status_banco = True
@@ -1869,7 +1861,7 @@ def dev_logs():
     filtro_modulo = request.args.get('modulo', '').strip()
     filtro_status = request.args.get('status', '').strip()
 
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
@@ -1912,7 +1904,7 @@ def dev_erros():
     filtro_nivel = request.args.get('nivel', '').strip()
     filtro_status = request.args.get('status', '').strip()
 
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
@@ -1938,7 +1930,7 @@ def dev_erros():
 @app.route('/desenvolvedor/erros/<int:erro_id>/resolver', methods=['POST'])
 @requer_desenvolvedor
 def dev_resolver_erro(erro_id):
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute("UPDATE system_errors SET status = 'resolvido' WHERE id = ?", (erro_id,))
     conn.commit()
@@ -1949,7 +1941,7 @@ def dev_resolver_erro(erro_id):
 @app.route('/desenvolvedor/central-ia')
 @requer_desenvolvedor
 def dev_central_ia():
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
@@ -1980,7 +1972,7 @@ def dev_central_ia():
     for chave, info in PROMPTS_PADRAO_FABRICA.items():
         if chave not in prompts_migrados:
             obter_prompt_ativo(chave)  # semeia
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM ai_prompts ORDER BY nome_exibicao")
@@ -2017,7 +2009,7 @@ def dev_editar_prompt(modulo_chave):
         if not valido:
             erro_validacao = mensagem_erro
         else:
-            conn = sqlite3.connect(DATABASE_PATH)
+            conn = conectar(DATABASE_PATH)
             cursor = conn.cursor()
             cursor.execute("SELECT versao FROM ai_prompts WHERE modulo_chave = ?", (modulo_chave,))
             row = cursor.fetchone()
@@ -2041,7 +2033,7 @@ def dev_editar_prompt(modulo_chave):
             return redirect(url_for('dev_editar_prompt', modulo_chave=modulo_chave, sucesso=1))
 
     obter_prompt_ativo(modulo_chave)  # garante que existe (semeia se for a primeira vez)
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM ai_prompts WHERE modulo_chave = ?", (modulo_chave,))
@@ -2075,7 +2067,7 @@ def dev_editar_prompt(modulo_chave):
 def dev_historico_prompt(modulo_chave):
     if modulo_chave not in PROMPTS_PADRAO_FABRICA:
         abort(404)
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM ai_prompt_versions WHERE modulo_chave = ? ORDER BY versao DESC", (modulo_chave,))
@@ -2088,7 +2080,12 @@ def dev_historico_prompt(modulo_chave):
 
 @app.get('/healthz')
 def healthz():
-    return {'ok': True, 'app': 'professor-ia', 'commit': os.environ.get('RENDER_GIT_COMMIT')}
+    return {
+        'ok': True,
+        'app': 'professor-ia',
+        'commit': os.environ.get('RENDER_GIT_COMMIT'),
+        'database': 'postgresql' if os.environ.get('DATABASE_URL') else 'sqlite',
+    }
 
 
 @app.route('/')
@@ -2107,7 +2104,7 @@ def login(administrador=False):
         email = request.form.get('email', '').strip().lower()
         password = request.form.get('senha', '').strip()
 
-        conn = sqlite3.connect(DATABASE_PATH)
+        conn = conectar(DATABASE_PATH)
         cursor = conn.cursor()
         cursor.execute("SELECT nome, escola, senha, role, ativo FROM usuarios WHERE LOWER(email) = ?", (email,))
         user = cursor.fetchone()
@@ -2155,7 +2152,7 @@ def cadastro():
         else:
             try:
                 agora = datetime.now().strftime('%d/%m/%Y %H:%M:%S')
-                conn = sqlite3.connect(DATABASE_PATH)
+                conn = conectar(DATABASE_PATH)
                 cursor = conn.cursor()
                 cursor.execute(
                     "INSERT INTO usuarios (nome, escola, email, senha, role, ativo, created_at, updated_at) VALUES (?, ?, ?, ?, 'professor', 1, ?, ?)",
@@ -2164,7 +2161,7 @@ def cadastro():
                 conn.commit()
                 conn.close()
                 return redirect(url_for('login', sucesso="Conta criada com sucesso! Faça login."))
-            except sqlite3.IntegrityError:
+            except IntegrityError:
                 erro = "Este e-mail já está cadastrado no sistema."
     return render_template('cadastro.html', erro=erro)
 
@@ -2174,7 +2171,7 @@ def inicio():
         return redirect(url_for('login'))
 
     email = session.get('user_email', '')
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
@@ -2387,18 +2384,18 @@ def dashboard():
             mensagem_geracao, conteudo = conteudo, ''
         else:
             try:
-                with closing(sqlite3.connect(DATABASE_PATH)) as conn, conn:
+                with closing(conectar(DATABASE_PATH)) as conn, conn:
                     cursor = conn.execute(
                         """INSERT INTO materiais
                            (usuario_email, tipo_modulo, titulo, disciplina, ano, conteudo_html, favorito, criado_em, info_pedagogica)
-                           VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)""",
+                           VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?) RETURNING id""",
                         (
                             session.get('user_email', ''), config_modulo['nome'], tema or config_modulo['nome'],
                             disciplina, ano, conteudo, datetime.now().strftime('%d/%m/%Y %H:%M'), info_pedagogica
                         ),
                     )
-                    material_id = cursor.lastrowid
-            except sqlite3.Error:
+                    material_id = cursor.fetchone()[0]
+            except DatabaseError:
                 material_id = None
                 mensagem_geracao = 'O material foi gerado, mas não pôde ser salvo na biblioteca.'
                 app.logger.exception('Falha ao salvar material na biblioteca')
@@ -2460,7 +2457,7 @@ def exportar_material(material_id, formato):
     if not session.get('logged_in'):
         return redirect(url_for('login'))
 
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM materiais WHERE id = ? AND usuario_email = ?", (material_id, session.get('user_email', '')))
@@ -2550,7 +2547,7 @@ def biblioteca():
         condicoes.append("pasta_id = ?")
         parametros.append(int(filtro_pasta))
 
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
@@ -2558,7 +2555,7 @@ def biblioteca():
     cursor.execute(query, parametros)
     materiais = cursor.fetchall()
 
-    cursor.execute("SELECT * FROM pastas WHERE usuario_email = ? ORDER BY nome COLLATE NOCASE", (email,))
+    cursor.execute("SELECT * FROM pastas WHERE usuario_email = ? ORDER BY LOWER(nome)", (email,))
     pastas = cursor.fetchall()
 
     # Lista de disciplinas e tipos já usados pelo professor, para preencher os filtros com opções reais
@@ -2584,7 +2581,7 @@ def criar_pasta():
         return redirect(url_for('login'))
     nome = request.form.get('nome', '').strip()
     if nome:
-        conn = sqlite3.connect(DATABASE_PATH)
+        conn = conectar(DATABASE_PATH)
         cursor = conn.cursor()
         cursor.execute(
             "INSERT INTO pastas (usuario_email, nome, criado_em) VALUES (?, ?, ?)",
@@ -2599,7 +2596,7 @@ def excluir_pasta(pasta_id):
     if not session.get('logged_in'):
         return redirect(url_for('login'))
     email = session.get('user_email', '')
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     cursor = conn.cursor()
     # Os materiais dentro da pasta NÃO são excluídos — só voltam a ficar "sem pasta".
     cursor.execute("UPDATE materiais SET pasta_id = NULL WHERE pasta_id = ? AND usuario_email = ?", (pasta_id, email))
@@ -2615,7 +2612,7 @@ def mover_material(material_id):
     email = session.get('user_email', '')
     pasta_id = request.form.get('pasta_id', '').strip()
 
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     cursor = conn.cursor()
     if pasta_id and pasta_id.isdigit():
         # Confere que a pasta pertence mesmo a este professor antes de mover
@@ -2634,7 +2631,7 @@ def duplicar_material(material_id):
         return redirect(url_for('login'))
     email = session.get('user_email', '')
 
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM materiais WHERE id = ? AND usuario_email = ?", (material_id, email))
@@ -2643,14 +2640,14 @@ def duplicar_material(material_id):
     if original:
         cursor.execute('''
             INSERT INTO materiais (usuario_email, tipo_modulo, titulo, disciplina, ano, conteudo_html, info_pedagogica, favorito, criado_em, pasta_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?) RETURNING id
         ''', (
             email, original['tipo_modulo'], f"{original['titulo']} (Cópia)",
             original['disciplina'], original['ano'], original['conteudo_html'],
             original['info_pedagogica'], datetime.now().strftime('%d/%m/%Y %H:%M:%S'),
             original['pasta_id']
         ))
-        novo_id = cursor.lastrowid
+        novo_id = cursor.fetchone()[0]
         conn.commit()
         conn.close()
         return redirect(url_for('ver_material', material_id=novo_id))
@@ -2663,7 +2660,7 @@ def ver_material(material_id):
     if not session.get('logged_in'):
         return redirect(url_for('login'))
 
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM materiais WHERE id = ? AND usuario_email = ?", (material_id, session.get('user_email', '')))
@@ -2685,7 +2682,7 @@ def ver_material(material_id):
 def favoritar_material(material_id):
     if not session.get('logged_in'):
         return redirect(url_for('login'))
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute("SELECT favorito FROM materiais WHERE id = ? AND usuario_email = ?", (material_id, session.get('user_email', '')))
     row = cursor.fetchone()
@@ -2702,7 +2699,7 @@ def editar_material(material_id):
         return redirect(url_for('login'))
     novo_titulo = request.form.get('title', '').strip()
     novo_conteudo = sanitizar_html_seguro(request.form.get('content', '').strip())
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute(
         "UPDATE materiais SET titulo = ?, conteudo_html = ? WHERE id = ? AND usuario_email = ?",
@@ -2723,7 +2720,7 @@ def editar_material(material_id):
 def excluir_material(material_id):
     if not session.get('logged_in'):
         return redirect(url_for('login'))
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute("DELETE FROM materiais WHERE id = ? AND usuario_email = ?", (material_id, session.get('user_email', '')))
     conn.commit()
@@ -2762,7 +2759,7 @@ def banco_questoes():
         query += " AND dificuldade = ?"; params.append(filtro_dificuldade)
     query += " ORDER BY id DESC"
 
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute(query, params)
@@ -2782,7 +2779,7 @@ def banco_questoes():
 def salvar_banco_questoes():
     if not session.get('logged_in'):
         return redirect(url_for('login'))
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('''
         INSERT INTO banco_questoes (usuario_email, ano, disciplina, conteudo, bncc, dificuldade, enunciado_html, criado_em)
@@ -2805,7 +2802,7 @@ def salvar_banco_questoes():
 def excluir_questao(questao_id):
     if not session.get('logged_in'):
         return redirect(url_for('login'))
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = conectar(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute("DELETE FROM banco_questoes WHERE id = ? AND usuario_email = ?", (questao_id, session.get('user_email', '')))
     conn.commit()
