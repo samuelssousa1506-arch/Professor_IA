@@ -22,6 +22,7 @@ from docx import Document
 from docx.shared import Pt, Mm, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.section import WD_SECTION
+from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_ROW_HEIGHT_RULE
 from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 from htmldocx import HtmlToDocx
@@ -259,6 +260,7 @@ TAGS_HTML_PERMITIDAS = [
 ATRIBUTOS_HTML_PERMITIDOS = {
     '*': ['class'],
     'a': ['href', 'title', 'target', 'rel'],
+    'div': ['data-linhas'],
 }
 PROTOCOLOS_URL_PERMITIDOS = ['http', 'https', 'mailto']
 
@@ -494,7 +496,7 @@ def executar_geracao_ia(**kwargs):
         6. Sempre inclua a diretriz BNCC entre parênteses logo após o número. Exemplo: '01. (EF09MA02) '.
         7. Todo o texto do enunciado da pergunta DEVE estar encapsulado dentro da tag HTML <strong>...</strong>.
         8. Para questões objetivas, organize alternativas perfeitamente alinhadas verticalmente de a) até d) separadas por quebras de linha <br>.
-        9. Para questões discursivas, estime mentalmente quantas linhas a resposta esperada ocuparia (com base na complexidade da pergunta) e gere um número de <div class="linha-resposta"></div> igual a esse número + 3 linhas extras (exemplo: se a resposta esperada ocupa cerca de 5 linhas, gere 8 divs). Nunca gere menos de 5 linhas no total, para garantir espaço confortável ao aluno.
+        9. Para questões discursivas, use data-linhas no bloco da questão, conforme a extensão da resposta esperada.
         10. Após a última questão, inclua <div class="gabarito-prova"><h5>Gabarito</h5>[resposta correta de cada questão, apenas número + alternativa, de forma resumida]</div>.
 
         ============ PARTE 2 — INFORMAÇÕES PEDAGÓGICAS (fica visível só na tela do sistema, NUNCA é exportada/impressa) ============
@@ -637,6 +639,11 @@ def executar_geracao_ia(**kwargs):
             f'\nGere exatamente {quantidade_esperada} questões ou itens numerados no total. '
             'Use um <div class="questao-item"> por item, sem aninhar esses blocos. '
             'Não use essa classe em instruções, gabarito, exemplos ou comentários.'
+            ' Em cada questão discursiva, inclua data-linhas no próprio div.questao-item, com '
+            'o número inteiro de linhas adequado à resposta esperada: 2 ou 3 para respostas breves, '
+            '4 a 6 para explicação ou justificativa e 7 a 12 para análise, comparação ou argumentação. '
+            'Em questões exclusivamente objetivas ou de marcar, use data-linhas="0". '
+            'Não escreva a resposta no corpo nem use sublinhados ou divs vazias para as linhas; o sistema as insere.'
         )
 
     payload_gemini = {"contents": [{"parts": [{"text": prompt}]}]}
@@ -809,7 +816,7 @@ def _formatar_selo(run):
 
 
 def _cabecalho_word(documento, dados):
-    largura_logo = 22 if dados['logo'] else 0
+    largura_logo = 31 if dados['logo'] else 0
     largura_nota = 25 if dados['nota'] else 0
     colunas = ([largura_logo] if largura_logo else []) + [180 - largura_logo - largura_nota]
     if largura_nota:
@@ -817,10 +824,14 @@ def _cabecalho_word(documento, dados):
     tabela = documento.add_table(rows=2, cols=len(colunas))
     tabela.style = 'Table Grid'
     tabela.autofit = False
+    for linha, altura in zip(tabela.rows, (31, 22 if dados['avaliacao'] else 9)):
+        linha.height = Mm(altura)
+        linha.height_rule = WD_ROW_HEIGHT_RULE.AT_LEAST
     for coluna, largura in zip(tabela.columns, colunas):
         coluna.width = Mm(largura)
         for celula in coluna.cells:
             celula.width = Mm(largura)
+            celula.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
     bordas = OxmlElement('w:tblBorders')
     for lado in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
         borda = OxmlElement(f'w:{lado}')
@@ -832,7 +843,7 @@ def _cabecalho_word(documento, dados):
     if largura_logo:
         p = tabela.cell(0, 0).paragraphs[0]
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        p.add_run().add_picture(BytesIO(base64.b64decode(dados['logo'])), width=Mm(17))
+        p.add_run().add_picture(BytesIO(base64.b64decode(dados['logo'])), width=Mm(24))
     identidade = tabela.cell(0, bool(largura_logo)).paragraphs[0]
     identidade.alignment = WD_ALIGN_PARAGRAPH.CENTER
     for texto, tamanho, cor in [
@@ -849,6 +860,7 @@ def _cabecalho_word(documento, dados):
     if largura_nota:
         nota = tabela.cell(0, len(colunas) - 1)
         nota.text = dados['nota'].upper()
+        nota.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
         _sombrear(nota._tc.get_or_add_tcPr(), 'FAF2DF')
     ficha = tabela.cell(1, 0).merge(tabela.cell(1, len(colunas) - 1)) if len(colunas) > 1 else tabela.cell(1, 0)
     _sombrear(ficha._tc.get_or_add_tcPr(), 'EDF1FB')
@@ -865,8 +877,8 @@ def _cabecalho_word(documento, dados):
             run.font.size = Pt(9)
 
 
-def _dividir_corpo_documento(html):
-    soup = BeautifulSoup(estilizar_questoes(html), 'html.parser')
+def _dividir_corpo_documento(html, tipo_modulo):
+    soup = BeautifulSoup(estilizar_questoes(html, com_respostas=tipo_modulo in MODULOS_QUESTOES), 'html.parser')
     instrucoes = soup.select_one('.instrucoes-simulado')
     return (str(instrucoes.extract()) if instrucoes else ''), soup
 
@@ -894,10 +906,14 @@ def gerar_docx(titulo, escola, professor, html_conteudo, tipo_modulo='', discipl
     rodape._p.append(campo)
     _cabecalho_word(documento, dados_cabecalho(titulo, escola, professor, tipo_modulo, disciplina, ano, logo))
 
-    instrucoes, corpo = _dividir_corpo_documento(html_conteudo)
+    instrucoes, corpo = _dividir_corpo_documento(html_conteudo, tipo_modulo)
     conversor = HtmlToDocx()
     if instrucoes:
-        instrucoes_word = documento.add_table(rows=1, cols=1).cell(0, 0)
+        faixa = documento.add_table(rows=1, cols=1)
+        faixa.rows[0].height = Mm(13)
+        faixa.rows[0].height_rule = WD_ROW_HEIGHT_RULE.AT_LEAST
+        instrucoes_word = faixa.cell(0, 0)
+        instrucoes_word.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
         instrucoes_word.text = BeautifulSoup(instrucoes, 'html.parser').get_text(' ', strip=True)
         _sombrear(instrucoes_word._tc.get_or_add_tcPr(), 'FAF2DF')
 
@@ -907,14 +923,45 @@ def gerar_docx(titulo, escola, professor, html_conteudo, tipo_modulo='', discipl
         secao_questoes._sectPr.find(qn('w:cols')).set(qn('w:sep'), '1')
     for selo in corpo.select('.documento-numero, .documento-alternativa'):
         selo.replace_with(f' ⟦{selo.get_text()}⟧ ')
+    for linha in corpo.select('.linha-resposta'):
+        linha.string = '⟦LINHA⟧'
     for item in corpo.select('.questao-item'):
+        linhas = item.select('.linha-resposta')
+        for linha in linhas:
+            linha.extract()
         if not item.find(['div', 'p', 'ul', 'ol', 'table']):
             item.name = 'p'
+            item.insert_after(*linhas)
         else:
             item.insert_before(corpo.new_tag('p'))
+            item.extend(linhas)
     inicio = len(documento.paragraphs)
     conversor.add_html_to_document(str(corpo), documento)
-    for paragrafo in documento.paragraphs[inicio:]:
+    paragrafos = documento.paragraphs[inicio:]
+    if tipo_modulo in MODULOS_QUESTOES and paragrafos and not paragrafos[0]._p.xpath('./w:r | ./w:hyperlink'):
+        primeiro = paragrafos.pop(0)._p
+        primeiro.getparent().remove(primeiro)
+    for indice, paragrafo in enumerate(paragrafos):
+        if paragrafo.text.strip() == '⟦LINHA⟧':
+            paragrafo.text = '\u00a0'
+            formato = paragrafo.paragraph_format
+            formato.line_spacing = Pt(15)
+            formato.space_before = Pt(0)
+            formato.keep_with_next = (
+                indice + 1 < len(paragrafos) and paragrafos[indice + 1].text.strip() == '⟦LINHA⟧'
+            )
+            formato.space_after = Pt(0 if formato.keep_with_next else 7)
+            if indice:
+                paragrafos[indice - 1].paragraph_format.keep_with_next = True
+            bordas = OxmlElement('w:pBdr')
+            for posicao in ('bottom', 'between'):
+                borda = OxmlElement(f'w:{posicao}')
+                borda.set(qn('w:val'), 'single')
+                borda.set(qn('w:sz'), '5')
+                borda.set(qn('w:color'), '8295B5')
+                bordas.append(borda)
+            paragrafo._p.get_or_add_pPr().append(bordas)
+            continue
         if re.match(r'^\s*⟦\d{1,3}⟧', paragrafo.text):
             paragrafo.paragraph_format.keep_together = True
             paragrafo.paragraph_format.space_after = Pt(8)
@@ -948,7 +995,7 @@ def gerar_docx(titulo, escola, professor, html_conteudo, tipo_modulo='', discipl
 
 def gerar_pdf(titulo, escola, professor, html_conteudo, tipo_modulo='', disciplina='', ano='', logo=''):
     dados = dados_cabecalho(titulo, escola, professor, tipo_modulo, disciplina, ano, logo)
-    instrucoes, corpo = _dividir_corpo_documento(html_conteudo)
+    instrucoes, corpo = _dividir_corpo_documento(html_conteudo, tipo_modulo)
     duas_colunas = tipo_modulo in MODULOS_QUESTOES and corpo.select_one('.questao-item') is not None
     return _render_documento_pdf(dados, str(corpo), instrucoes, duas_colunas)
 
@@ -958,6 +1005,8 @@ def _render_documento_pdf(cabecalho, corpo, instrucoes='', duas_colunas=False):
     quebras = sum(max(0, (len(cabecalho[chave]) - 1) // limite) for chave, limite in
                   [('escola', 65), ('titulo', 36), ('subtitulo', 68), ('professor', 48), ('disciplina', 30)])
     topo_corpo = (213 if cabecalho['avaliacao'] else 160) + min(90, quebras * 12)
+    if cabecalho['logo']:
+        topo_corpo += 10
     if instrucoes:
         topo_corpo += 38 + min(50, len(texto_instrucoes) // 105 * 11)
     html = render_template('documento_pdf.html', cabecalho=cabecalho, corpo=corpo,
@@ -1445,7 +1494,7 @@ SUA RESPOSTA DEVE TER DUAS PARTES, NESTA ORDEM, SEPARADAS PELO MARCADOR LITERAL 
 4. Sempre inclua a diretriz BNCC entre parênteses logo após o número. Exemplo: '01. (EF09MA02) '.
 5. Todo o texto do enunciado da pergunta DEVE estar encapsulado dentro da tag HTML <strong>...</strong>.
 6. Para questões objetivas, organize alternativas perfeitamente alinhadas verticalmente de a) até d) separadas por quebras de linha <br>.
-7. Para questões discursivas ou subjetivas, estime mentalmente quantas linhas a resposta esperada ocuparia (com base na complexidade da pergunta) e gere um número de <div class="linha-resposta"></div> igual a esse número + 3 linhas extras (exemplo: se a resposta esperada ocupa cerca de 5 linhas, gere 8 divs). Nunca gere menos de 5 linhas no total, para garantir espaço confortável ao aluno.
+7. Para questões discursivas, use data-linhas no bloco da questão, conforme a extensão da resposta esperada.
 8. Após a última questão, inclua <div class="gabarito-prova"><h5>Gabarito</h5>[resposta correta de cada questão, apenas número + alternativa, de forma resumida]</div>.
 
 ============ PARTE 2 — INFORMAÇÕES PEDAGÓGICAS (fica visível só na tela do sistema, NUNCA é exportada/impressa) ============
@@ -2432,7 +2481,7 @@ def dashboard():
         'dashboard.html',
         form_type=form_type,
         config=config_modulo,
-        conteudo=estilizar_questoes(conteudo),
+        conteudo=estilizar_questoes(conteudo, com_respostas=config_modulo['nome'] in MODULOS_QUESTOES),
         cabecalho=dados_cabecalho(tema, session.get('user_school'), session.get('user_name'),
                                   config_modulo['nome'], disciplina, ano, logo_escola),
         tem_gabarito=bool(BeautifulSoup(info_pedagogica or '', 'html.parser').select_one('.gabarito-tela')),
@@ -2712,7 +2761,9 @@ def ver_material(material_id):
     material = dict(material)
     for campo in ('conteudo_html', 'info_pedagogica'):
         material[campo] = sanitizar_html_seguro(material[campo])
-    material['conteudo_html'] = estilizar_questoes(material['conteudo_html'])
+    material['conteudo_html'] = estilizar_questoes(
+        material['conteudo_html'], com_respostas=material['tipo_modulo'] in MODULOS_QUESTOES
+    )
     return render_template(
         'material.html', material=material,
         cabecalho=dados_cabecalho(material['titulo'], session.get('user_school'), session.get('user_name'),

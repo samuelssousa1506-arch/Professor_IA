@@ -478,8 +478,8 @@ body {
 .documento-titulos h1 { font: 700 clamp(1.27rem, 3.2vw, 2rem)/1.15 Georgia, serif; margin: .3rem 0; color: var(--doc-marinho); }
 .documento-escola, .documento-subtitulo { margin: 0; }
 .documento-subtitulo { color: #805b13; }
-.documento-identidade .documento-brasao { width: 82px; text-align: center; }
-.documento-brasao img { width: 64px; height: 64px; object-fit: contain; }
+.documento-identidade .documento-brasao { width: 108px; text-align: center; }
+.documento-brasao img { width: 90px; height: 90px; object-fit: contain; }
 .documento-nota { width: 78px; vertical-align: top; text-align: center; border-left: 1px solid #c89b42; background: #faf2df; color: #805b13; }
 .documento-ficha { width: 100%; border-top: 2px solid #c89b42; background: var(--doc-azul-claro); }
 .documento-ficha td { padding: .55rem .85rem; font-size: .85rem; overflow-wrap: anywhere; }
@@ -497,9 +497,20 @@ body {
 .documento-folha .doc-secao-titulo { background: #17265a; color: #fff; border-color: #c89b42; }
 @media screen and (max-width: 575.98px) {
     .documento-folha .prova-colunas, .documento-folha .documento-corpo-questoes { column-count: 1; }
-    .documento-brasao img { width: 43px; height: 43px; }
-    .documento-identidade .documento-brasao, .documento-nota { width: 49px; padding: .3rem; }
+    .documento-brasao img { width: 52px; height: 52px; }
+    .documento-identidade .documento-brasao, .documento-nota { width: 60px; padding: .3rem; }
 }
 @media print {
     .documento-folha { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
+
+/* Lines are real paragraph borders in the preview, print and exported files. */
+.documento-folha .questao-item p.linha-resposta {
+    height: 15pt;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid #8295b5;
+    line-height: 15pt;
+}
+.documento-folha .questao-item p.linha-resposta-final { margin-bottom: 6pt; }
