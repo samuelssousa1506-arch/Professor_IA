@@ -1,0 +1,30 @@
+<aside class="workspace-nav no-print" id="menu-lateral">
+    <div class="workspace-brand">{% include '_marca.html' %}</div>
+    <nav class="workspace-links" aria-label="Área de trabalho">
+        {% set atual = request.endpoint %}
+        <a href="{{ url_for('inicio') }}"{% if atual == 'inicio' %} aria-current="page"{% endif %}><i class="fa-solid fa-house" aria-hidden="true"></i> Visão geral</a>
+        <details{% if atual == 'dashboard' %} open{% endif %}>
+            <summary><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Criar material</summary>
+            <div class="workspace-modules">
+                {% for key, tool in modulos_menu.items() %}
+                <a href="{{ url_for('dashboard', form_type=key) }}"{% if atual == 'dashboard' and form_type == key %} aria-current="page"{% endif %}>{{ tool.nome }}</a>
+                {% endfor %}
+            </div>
+        </details>
+        <a href="{{ url_for('biblioteca') }}"{% if atual in ('biblioteca', 'ver_material') %} aria-current="page"{% endif %}><i class="fa-solid fa-book-bookmark" aria-hidden="true"></i> Biblioteca</a>
+        <a href="{{ url_for('banco_questoes') }}"{% if atual == 'banco_questoes' %} aria-current="page"{% endif %}><i class="fa-solid fa-list-check" aria-hidden="true"></i> Banco de questões</a>
+        {% if session.user_role == 'desenvolvedor' %}
+        <a href="{{ url_for('central_desenvolvimento') }}"><i class="fa-solid fa-code" aria-hidden="true"></i> Administração</a>
+        {% endif %}
+    </nav>
+    {% if session.logged_in %}
+    <div class="workspace-profile">
+        <span class="profile-initial" aria-hidden="true">{{ (session.user_name or 'P')[0] }}</span>
+        <span><strong>{{ session.user_name }}</strong><small>{{ session.user_school }}</small></span>
+        <form method="post" action="{{ url_for('logout') }}">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" aria-label="Sair" title="Sair"><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i></button>
+        </form>
+    </div>
+    {% endif %}
+</aside>

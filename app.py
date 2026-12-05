@@ -95,6 +95,8 @@ MODULOS = {
     'alfabetizacao': {'nome': 'Alfabetização e Reforço de Leitura', 'icone': 'fa-spell-check'}
 }
 
+app.jinja_env.globals['modulos_menu'] = MODULOS
+
 TIPOS_SIMULADO = [
     "Simulado Bimestral / Revisão de Conteúdo",
     "Simulado tipo ENEM",
