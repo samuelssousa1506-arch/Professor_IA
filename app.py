@@ -96,6 +96,8 @@ MODULOS = {
 }
 
 app.jinja_env.globals['modulos_menu'] = MODULOS
+MAX_QUESTOES = 90
+app.jinja_env.globals['max_questoes'] = MAX_QUESTOES
 
 TIPOS_SIMULADO = [
     "Simulado Bimestral / Revisão de Conteúdo",
@@ -305,6 +307,11 @@ def executar_geracao_ia(**kwargs):
     bncc = kwargs.get('bncc', '')
     tipo_prova = kwargs.get('tipo_prova', 'Mista')
     qtd_questoes = kwargs.get('qtd_questoes', '10')
+    quantidade_esperada = {
+        'Gerador de Provas': qtd_questoes,
+        'Banco de Atividades': qtd_questoes,
+        'Simulados': kwargs.get('qtd_questoes_simulado', '20'),
+    }.get(tipo_modulo)
     nivel = kwargs.get('nivel', 'Médio')
     nome_professor = kwargs.get('nome_professor', 'Professor(a)')
     nome_escola = kwargs.get('nome_escola', 'Instituição de Ensino')
@@ -619,6 +626,14 @@ def executar_geracao_ia(**kwargs):
     # Se o Gemini (principal) estiver sobrecarregado (503) ou no limite (429) após
     # as tentativas, o sistema cai para o próximo da lista — incluindo, por último,
     # o Mistral como reforço gratuito extra — antes de exibir o Modo de Segurança.
+    if quantidade_esperada is not None:
+        quantidade_esperada = int(quantidade_esperada)
+        prompt += (
+            f'\nGere exatamente {quantidade_esperada} questões ou itens numerados no total. '
+            'Use um <div class="questao-item"> por item, sem aninhar esses blocos. '
+            'Não use essa classe em instruções, gabarito, exemplos ou comentários.'
+        )
+
     payload_gemini = {"contents": [{"parts": [{"text": prompt}]}]}
     headers_gemini = {'Content-Type': 'application/json', 'x-goog-api-key': chave_limpa}
 
@@ -662,6 +677,7 @@ def executar_geracao_ia(**kwargs):
     MAX_TENTATIVAS_POR_PROVEDOR = 2
     prazo = time.monotonic() + 100
     ultimo_erro = "Nenhum provedor de IA configurado."
+    quantidade_incorreta = False
 
     for provedor in PROVEDORES_EM_CASCATA:
         if not provedor["ativo"]:
@@ -702,16 +718,24 @@ def executar_geracao_ia(**kwargs):
                         texto_gerado = texto_gerado.replace('<!--COMPETENCIAS_GERAIS_AQUI-->', montar_html_competencias_gerais())
 
                     info_pedagogica = ''
-                    if tipo_modulo in ('Gerador de Provas', 'Simulados'):
-                        if '<!--INFO_PEDAGOGICA-->' in texto_gerado:
-                            parte_prova, parte_info = texto_gerado.split('<!--INFO_PEDAGOGICA-->', 1)
-                        else:
-                            parte_prova, parte_info = texto_gerado, ''
-                        texto_gerado, gabarito_extraido = montar_prova_duas_colunas(sanitizar_html_seguro(parte_prova))
+                    eh_avaliacao = tipo_modulo in ('Gerador de Provas', 'Simulados')
+                    parte_info = ''
+                    if eh_avaliacao:
+                        texto_gerado, _, parte_info = texto_gerado.partition('<!--INFO_PEDAGOGICA-->')
+                    texto_gerado = sanitizar_html_seguro(texto_gerado)
+
+                    if quantidade_esperada is not None:
+                        itens = BeautifulSoup(texto_gerado, 'html.parser').select('div.questao-item')
+                        if len(itens) != quantidade_esperada:
+                            quantidade_incorreta = True
+                            ultimo_erro = f"Quantidade incorreta de questões: {len(itens)} de {quantidade_esperada}."
+                            registrar_requisicao_ia(tipo_modulo, provedor['nome'], False, _duracao_ms)
+                            continue
+
+                    if eh_avaliacao:
+                        texto_gerado, gabarito_extraido = montar_prova_duas_colunas(texto_gerado)
                         bloco_gabarito_tela = f'<div class="gabarito-tela">{gabarito_extraido}</div>' if gabarito_extraido else ''
                         info_pedagogica = bloco_gabarito_tela + sanitizar_html_seguro(parte_info.strip())
-                    else:
-                        texto_gerado = sanitizar_html_seguro(texto_gerado)
                     if not texto_gerado.strip():
                         raise ValueError('Resposta sem conteúdo utilizável')
 
@@ -744,6 +768,8 @@ def executar_geracao_ia(**kwargs):
                 break  # esgotou tentativas neste provedor -> tenta o próximo da cascata
 
     registrar_erro(tipo_modulo, usuario_email, ultimo_erro + " (cascata de provedores esgotada)", nivel='atencao')
+    if quantidade_incorreta:
+        return f'A IA não conseguiu entregar as {quantidade_esperada} questões solicitadas. Tente gerar novamente.', '', False
     return obter_fallback_pedagogico(ultimo_erro), '', False
 
 # =====================================================================
@@ -2245,7 +2271,7 @@ def dashboard():
     ano = request.form.get('ano', '').strip()
     bncc = request.form.get('bncc', '').strip()
     tipo_prova = request.form.get('tipo_prova', '').strip()
-    qtd_questoes = request.form.get('qtd_questoes', '').strip()
+    qtd_questoes = request.form.get('qtd_questoes', '5' if form_type == 'atividades' else '10').strip()
     nivel = request.form.get('nivel', '').strip()
 
     # Campos específicos do Planejamento Bimestral
@@ -2296,7 +2322,13 @@ def dashboard():
     info_pedagogica = ""
 
     pode_gerar = tema or (form_type == 'alfabetizacao' and (nivel_leitura or dificuldades_observadas))
-    if request.method == 'POST' and pode_gerar:
+    if request.method == 'POST' and form_type in ('avaliacoes', 'atividades', 'simulados'):
+        quantidade = qtd_questoes_simulado if form_type == 'simulados' else qtd_questoes
+        if not re.fullmatch(r'[0-9]{1,2}', quantidade) or not 1 <= int(quantidade) <= MAX_QUESTOES:
+            mensagem_geracao = f'Informe uma quantidade inteira entre 1 e {MAX_QUESTOES} questões.'
+        elif form_type == 'atividades' and len(tipos_atividade) > int(quantidade):
+            mensagem_geracao = 'Escolha pelo menos uma questão para cada tipo de atividade selecionado.'
+    if request.method == 'POST' and pode_gerar and not mensagem_geracao:
         conteudo, info_pedagogica, geracao_sucesso = executar_geracao_ia(
             tipo_modulo=config_modulo['nome'],
             disciplina=disciplina,
