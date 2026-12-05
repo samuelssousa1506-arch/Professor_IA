@@ -9,19 +9,24 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:ital,wght@0,500;0,600;1,500&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/auth-stage.css') }}">
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/professor-ia.png') }}">
-    <script src="{{ url_for('static', filename='js/presentation.js') }}" defer></script>
 </head>
 <body class="auth-page">
     <main class="auth-layout">
         <section class="auth-intro" aria-labelledby="auth-headline">
-            {% include '_marca.html' %}
+            <div class="auth-stage">
+                <div class="auth-orbit" aria-hidden="true"></div>
+                <div class="auth-logo-float">
+                    <div class="auth-logo">
+                        <img src="{{ url_for('static', filename='img/professoria-logo-intro.jpg') }}" alt="Professor IA, by Samuel Araújo" width="720" height="720" fetchpriority="high">
+                    </div>
+                </div>
+            </div>
             <div class="auth-message">
                 <h1 id="auth-headline">Seu próximo plano <em>começa aqui.</em></h1>
                 <p>Crie aulas, avaliações e atividades com apoio de IA. Organize seus materiais e exporte em Word ou PDF.</p>
             </div>
-            <div class="auth-art" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-            <div class="auth-curriculo" aria-label="Referências curriculares">BNCC <span></span> LDB <span></span> DCTMA</div>
         </section>
         <section class="auth-panel" aria-labelledby="auth-title">
             <div class="auth-inner">
@@ -33,10 +38,5 @@
             </footer>
         </section>
     </main>
-    <div class="site-presentation" hidden aria-hidden="true">
-        <div class="site-presentation-frame">
-            <img data-src="{{ url_for('static', filename='img/professoria-logo-intro.jpg') }}" alt="" width="720" height="720">
-        </div>
-    </div>
 </body>
 </html>
