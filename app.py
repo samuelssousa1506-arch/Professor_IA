@@ -1,4 +1,5 @@
 import os
+import base64
 import secrets
 import re
 import sqlite3
@@ -18,7 +19,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from jinja2.sandbox import SandboxedEnvironment
 from jinja2 import StrictUndefined, TemplateSyntaxError, UndefinedError
 from docx import Document
-from docx.shared import Pt
+from docx.shared import Pt, Mm, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.section import WD_SECTION
 from docx.oxml.ns import qn
@@ -28,6 +29,7 @@ from xhtml2pdf import pisa
 from bs4 import BeautifulSoup
 
 from persistence import DatabaseError, IntegrityError, adicionar_coluna, conectar
+from documentos_layout import MODULOS_QUESTOES, dados_cabecalho, estilizar_questoes, ler_logo_escola, nome_instituicao
 
 load_dotenv()
 app = Flask(__name__)
@@ -194,23 +196,26 @@ def montar_prova_duas_colunas(html_questoes):
     gabarito_tag = soup.find('div', class_='gabarito-prova')
     gabarito_html = str(gabarito_tag) if gabarito_tag else ''
 
-    fonte_estilo = 'font-family: Arial, Helvetica, sans-serif; font-size: 12pt; line-height: 1.4;'
-
     if not itens:
         # Rede de segurança: a IA não usou as divs esperadas — devolve sem split, mas já com a fonte correta.
         conteudo_sem_gabarito = html_questoes
         if gabarito_tag:
             conteudo_sem_gabarito = conteudo_sem_gabarito.replace(str(gabarito_tag), '')
-        return f'<div style="{fonte_estilo}">{conteudo_sem_gabarito}</div>', gabarito_html
+        return conteudo_sem_gabarito, gabarito_html
 
+    instrucoes = soup.find(class_="instrucoes-simulado")
     questoes_html = "".join(str(i) for i in itens)
 
     bloco_colunas = f"""
-    <div class="prova-colunas" style="column-count:2; -webkit-column-count:2; column-gap:30px; -webkit-column-gap:30px; column-rule:1px solid #999; {fonte_estilo}">
+    <div class="prova-colunas">
         {questoes_html}
     </div>
     """
-    return bloco_colunas, gabarito_html
+    orientacoes = str(instrucoes) if instrucoes else (
+        '<div class="instrucoes-simulado"><p><strong>Orientações</strong></p>'
+        '<p>Leia cada questão com atenção. Nas questões objetivas, marque a alternativa solicitada.</p></div>'
+    )
+    return orientacoes + bloco_colunas, gabarito_html
 
 
 def montar_html_competencias_gerais():
@@ -317,7 +322,7 @@ def executar_geracao_ia(**kwargs):
     }.get(tipo_modulo)
     nivel = kwargs.get('nivel', 'Médio')
     nome_professor = kwargs.get('nome_professor', 'Professor(a)')
-    nome_escola = kwargs.get('nome_escola', 'Instituição de Ensino')
+    nome_escola = nome_instituicao(kwargs.get('nome_escola'))
     usuario_email = kwargs.get('usuario_email', '')
 
     # Campos específicos do Planejamento Bimestral (formato oficial SEMED)
@@ -788,169 +793,181 @@ def _definir_colunas_secao(section, num_colunas):
     cols.set(qn('w:num'), str(num_colunas))
     cols.set(qn('w:space'), '480')
 
-def _adicionar_no_docx(documento, node):
-    """Converte um nó de questão (strong/br/div.linha-resposta/texto) em um parágrafo do Word."""
-    p = documento.add_paragraph()
-    for filho in node.children:
-        nome = getattr(filho, 'name', None)
-        if nome == 'strong' or nome == 'b':
-            run = p.add_run(filho.get_text())
+def _sombrear(elemento, cor):
+    sombra = OxmlElement('w:shd')
+    sombra.set(qn('w:fill'), cor)
+    elemento.append(sombra)
+
+
+def _formatar_selo(run):
+    run.bold = True
+    run.font.name = 'Arial'
+    run.font.size = Pt(9)
+    run.font.color.rgb = RGBColor.from_string('FFFFFF')
+    _sombrear(run._element.get_or_add_rPr(), '17265A')
+
+
+def _cabecalho_word(documento, dados):
+    largura_logo = 22 if dados['logo'] else 0
+    largura_nota = 25 if dados['nota'] else 0
+    colunas = ([largura_logo] if largura_logo else []) + [180 - largura_logo - largura_nota]
+    if largura_nota:
+        colunas.append(largura_nota)
+    tabela = documento.add_table(rows=2, cols=len(colunas))
+    tabela.style = 'Table Grid'
+    tabela.autofit = False
+    for coluna, largura in zip(tabela.columns, colunas):
+        coluna.width = Mm(largura)
+        for celula in coluna.cells:
+            celula.width = Mm(largura)
+    bordas = OxmlElement('w:tblBorders')
+    for lado in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
+        borda = OxmlElement(f'w:{lado}')
+        borda.set(qn('w:val'), 'single')
+        borda.set(qn('w:sz'), '24' if lado == 'top' else '8')
+        borda.set(qn('w:color'), '17265A' if lado == 'top' else 'C89B42')
+        bordas.append(borda)
+    tabela._tbl.tblPr.append(bordas)
+    if largura_logo:
+        p = tabela.cell(0, 0).paragraphs[0]
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p.add_run().add_picture(BytesIO(base64.b64decode(dados['logo'])), width=Mm(17))
+    identidade = tabela.cell(0, bool(largura_logo)).paragraphs[0]
+    identidade.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    for texto, tamanho, cor in [
+        (dados['escola'].upper(), 9, '17265A'),
+        (dados['titulo'], 19, '17265A'),
+        (dados['subtitulo'].upper(), 8, '805B13'),
+    ]:
+        if texto:
+            run = identidade.add_run(texto)
             run.bold = True
-        elif nome == 'br':
-            p.add_run().add_break()
-        elif nome == 'div' and 'linha-resposta' in (filho.get('class') or []):
-            documento.add_paragraph('_' * 55)
-        elif nome is None:
-            texto = str(filho)
-            if texto.strip():
-                p.add_run(texto)
-        else:
-            texto = filho.get_text()
-            if texto.strip():
-                p.add_run(texto)
-    documento.add_paragraph("")
+            run.font.size = Pt(tamanho)
+            run.font.color.rgb = RGBColor.from_string(cor)
+            run.add_break()
+    if largura_nota:
+        nota = tabela.cell(0, len(colunas) - 1)
+        nota.text = dados['nota'].upper()
+        _sombrear(nota._tc.get_or_add_tcPr(), 'FAF2DF')
+    ficha = tabela.cell(1, 0).merge(tabela.cell(1, len(colunas) - 1)) if len(colunas) > 1 else tabela.cell(1, 0)
+    _sombrear(ficha._tc.get_or_add_tcPr(), 'EDF1FB')
+    linhas = []
+    if dados['avaliacao']:
+        linhas.append('Aluno(a): ______________________________________________________________')
+    linhas.append('    •    '.join(f'{rotulo}: {dados[chave]}' for rotulo, chave in
+        [('Professor(a)', 'professor'), ('Disciplina', 'disciplina'), ('Ano/Série', 'ano')] if dados[chave]))
+    if dados['avaliacao']:
+        linhas.append('Data: ___ / ___ / ______    •    Turma: __________')
+    ficha.text = '\n'.join(filter(None, linhas))
+    for p in ficha.paragraphs:
+        for run in p.runs:
+            run.font.size = Pt(9)
 
-def gerar_docx(titulo, escola, professor, html_conteudo, tipo_modulo='', disciplina='', ano=''):
+
+def _dividir_corpo_documento(html):
+    soup = BeautifulSoup(estilizar_questoes(html), 'html.parser')
+    instrucoes = soup.select_one('.instrucoes-simulado')
+    return (str(instrucoes.extract()) if instrucoes else ''), soup
+
+
+def gerar_docx(titulo, escola, professor, html_conteudo, tipo_modulo='', disciplina='', ano='', logo=''):
     documento = Document()
+    secao = documento.sections[0]
+    secao.page_width, secao.page_height = Mm(210), Mm(297)
+    secao.left_margin = secao.right_margin = Mm(15)
+    secao.top_margin, secao.bottom_margin = Mm(12), Mm(13)
+    normal = documento.styles['Normal']
+    normal.font.name = 'Georgia'
+    normal.font.size = Pt(10.5)
+    normal.font.color.rgb = RGBColor.from_string('17265A')
+    normal.paragraph_format.space_after = Pt(4)
+    for n in range(1, 7):
+        estilo = documento.styles[f'Heading {n}']
+        estilo.font.name = 'Georgia'
+        estilo.font.color.rgb = RGBColor.from_string('17265A')
+    rodape = secao.footer.paragraphs[0]
+    rodape.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    rodape.add_run('Página ').font.size = Pt(8)
+    campo = OxmlElement('w:fldSimple')
+    campo.set(qn('w:instr'), 'PAGE')
+    rodape._p.append(campo)
+    _cabecalho_word(documento, dados_cabecalho(titulo, escola, professor, tipo_modulo, disciplina, ano, logo))
 
-    p_escola = documento.add_paragraph()
-    p_escola.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    r_escola = p_escola.add_run(escola or "Instituição de Ensino")
-    r_escola.bold = True
-    r_escola.font.size = Pt(15)
+    instrucoes, corpo = _dividir_corpo_documento(html_conteudo)
+    conversor = HtmlToDocx()
+    if instrucoes:
+        instrucoes_word = documento.add_table(rows=1, cols=1).cell(0, 0)
+        instrucoes_word.text = BeautifulSoup(instrucoes, 'html.parser').get_text(' ', strip=True)
+        _sombrear(instrucoes_word._tc.get_or_add_tcPr(), 'FAF2DF')
 
-    if tipo_modulo in ('Gerador de Provas', 'Simulados'):
-        rotulo_titulo = "AVALIAÇÃO DE" if tipo_modulo == 'Gerador de Provas' else "SIMULADO DE"
-        p_titulo = documento.add_paragraph()
-        p_titulo.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        r_titulo = p_titulo.add_run(f"{rotulo_titulo} {(disciplina or '').upper()}" + (f" — {ano}" if ano else ""))
-        r_titulo.bold = True
-        r_titulo.font.size = Pt(13)
-
-        p_prof = documento.add_paragraph()
-        p_prof.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        r_prof = p_prof.add_run(f"Professor(a): {professor}")
-        r_prof.italic = True
-        r_prof.font.size = Pt(10)
-
-        documento.add_paragraph("")
-
-        # Campos de identificação (Aluno / Turma / Data / Nota)
-        tabela_id = documento.add_table(rows=2, cols=2)
-        tabela_id.cell(0, 0).text = "ALUNO(A): " + "_" * 38
-        tabela_id.cell(0, 1).text = "TURMA: " + "_" * 10
-        tabela_id.cell(1, 0).text = "DATA: ____/____/______"
-        tabela_id.cell(1, 1).text = "NOTA: " + "_" * 12
-        documento.add_paragraph("")
-
-        soup = BeautifulSoup(html_conteudo, 'html.parser')
-        itens = soup.find_all('div', class_='questao-item')
-        gabarito_tag = soup.find('div', class_='gabarito-prova')
-
-        # Seção em 2 colunas reais do Word para as questões
+    if tipo_modulo in MODULOS_QUESTOES and corpo.select_one('.questao-item'):
         secao_questoes = documento.add_section(WD_SECTION.CONTINUOUS)
         _definir_colunas_secao(secao_questoes, 2)
-
-        estilo_normal = documento.styles['Normal']
-        estilo_normal.font.name = 'Arial'
-        estilo_normal.font.size = Pt(12)
-
-        if itens:
-            for item in itens:
-                _adicionar_no_docx(documento, item)
+        secao_questoes._sectPr.find(qn('w:cols')).set(qn('w:sep'), '1')
+    for selo in corpo.select('.documento-numero, .documento-alternativa'):
+        selo.replace_with(f' ⟦{selo.get_text()}⟧ ')
+    for item in corpo.select('.questao-item'):
+        if not item.find(['div', 'p', 'ul', 'ol', 'table']):
+            item.name = 'p'
         else:
-            documento.add_paragraph(soup.get_text())
-
-        if gabarito_tag:
-            # Volta para 1 coluna antes do gabarito
-            secao_gabarito = documento.add_section(WD_SECTION.CONTINUOUS)
-            _definir_colunas_secao(secao_gabarito, 1)
-
-            documento.add_paragraph("")
-            h_gab = documento.add_paragraph()
-            r_gab = h_gab.add_run("Gabarito")
-            r_gab.bold = True
-            r_gab.font.size = Pt(12)
-            gabarito_copia = BeautifulSoup(str(gabarito_tag), 'html.parser')
-            titulo_existente = gabarito_copia.find('h5')
-            if titulo_existente:
-                titulo_existente.decompose()
-            conversor = HtmlToDocx()
-            conversor.add_html_to_document(str(gabarito_copia), documento)
-
-    else:
-        p_titulo = documento.add_paragraph()
-        p_titulo.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        r_titulo = p_titulo.add_run(titulo or tipo_modulo or "Documento Pedagógico")
-        r_titulo.bold = True
-        r_titulo.font.size = Pt(14)
-
-        p_prof = documento.add_paragraph()
-        p_prof.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        r_prof = p_prof.add_run(f"Professor(a): {professor}")
-        r_prof.italic = True
-
-        documento.add_paragraph("")
-        conversor = HtmlToDocx()
-        conversor.add_html_to_document(html_conteudo, documento)
+            item.insert_before(corpo.new_tag('p'))
+    inicio = len(documento.paragraphs)
+    conversor.add_html_to_document(str(corpo), documento)
+    for paragrafo in documento.paragraphs[inicio:]:
+        if re.match(r'^\s*⟦\d{1,3}⟧', paragrafo.text):
+            paragrafo.paragraph_format.keep_together = True
+            paragrafo.paragraph_format.space_after = Pt(8)
+            bordas = OxmlElement('w:pBdr')
+            borda = OxmlElement('w:bottom')
+            borda.set(qn('w:val'), 'single')
+            borda.set(qn('w:sz'), '5')
+            borda.set(qn('w:space'), '4')
+            borda.set(qn('w:color'), 'C89B42')
+            bordas.append(borda)
+            paragrafo._p.get_or_add_pPr().append(bordas)
+        for run in list(paragrafo.runs):
+            partes = re.split(r'⟦([0-9]{1,3}|[A-E])⟧', run.text)
+            if len(partes) == 1:
+                continue
+            run.text = partes[0]
+            anterior = run._element
+            for i, parte in enumerate(partes[1:], 1):
+                novo = paragrafo.add_run(f' {parte} ' if i % 2 else parte)
+                novo.bold = run.bold
+                if i % 2:
+                    _formatar_selo(novo)
+                anterior.addnext(novo._element)
+                anterior = novo._element
 
     buffer = BytesIO()
     documento.save(buffer)
     buffer.seek(0)
     return buffer
 
-def gerar_pdf(titulo, escola, professor, html_conteudo, tipo_modulo='', disciplina='', ano=''):
-    if tipo_modulo in ('Gerador de Provas', 'Simulados'):
-        rotulo_titulo_pdf = "Avaliação de" if tipo_modulo == 'Gerador de Provas' else "Simulado de"
-        bloco_cabecalho = f"""
-        <div class="cabecalho-pdf">
-            <h1>{escola}</h1>
-            <h2 style="font-size:13pt; text-transform:uppercase; letter-spacing:1px; margin:4px 0;">{rotulo_titulo_pdf} {(disciplina or '').upper()}{f' — {ano}' if ano else ''}</h2>
-            <p style="font-size:10pt; color:#52627e;">Professor(a): {professor}</p>
-            <table style="border:none; margin-top:10px;">
-                <tr>
-                    <td style="border:none; width:65%;">ALUNO(A): {'_' * 45}</td>
-                    <td style="border:none; width:35%;">TURMA: {'_' * 10}</td>
-                </tr>
-                <tr>
-                    <td style="border:none;">DATA: ____/____/______</td>
-                    <td style="border:none;">NOTA: {'_' * 12}</td>
-                </tr>
-            </table>
-        </div>
-        """
-    else:
-        bloco_cabecalho = f"""
-        <div class="cabecalho-pdf">
-            <h1>{titulo or 'Documento Pedagógico'}</h1>
-            <p><strong>Instituição de Ensino:</strong> {escola}<br/><strong>Professor(a):</strong> {professor}</p>
-        </div>
-        """
 
-    html_completo = f"""
-    <html>
-    <head>
-    <meta charset="utf-8">
-    <style>
-        body {{ font-family: Helvetica, Arial, sans-serif; font-size: 11pt; color: #0f1f3d; }}
-        h1 {{ font-size: 16pt; text-align: center; color: #0e2a5e; margin-bottom: 2px; }}
-        h4, h5 {{ color: #123a7a; margin-top: 14px; }}
-        table {{ width: 100%; border-collapse: collapse; margin: 10px 0; }}
-        th, td {{ border: 1px solid #999; padding: 5px 8px; font-size: 10pt; }}
-        th {{ background-color: #eef2fa; }}
-        .cabecalho-pdf {{ text-align: center; margin-bottom: 18px; border-bottom: 1px solid #999; padding-bottom: 10px; }}
-    </style>
-    </head>
-    <body>
-        {bloco_cabecalho}
-        {html_conteudo}
-    </body>
-    </html>
-    """
+def gerar_pdf(titulo, escola, professor, html_conteudo, tipo_modulo='', disciplina='', ano='', logo=''):
+    dados = dados_cabecalho(titulo, escola, professor, tipo_modulo, disciplina, ano, logo)
+    instrucoes, corpo = _dividir_corpo_documento(html_conteudo)
+    duas_colunas = tipo_modulo in MODULOS_QUESTOES and corpo.select_one('.questao-item') is not None
+    return _render_documento_pdf(dados, str(corpo), instrucoes, duas_colunas)
+
+
+def _render_documento_pdf(cabecalho, corpo, instrucoes='', duas_colunas=False):
+    texto_instrucoes = BeautifulSoup(instrucoes, 'html.parser').get_text(' ', strip=True)
+    quebras = sum(max(0, (len(cabecalho[chave]) - 1) // limite) for chave, limite in
+                  [('escola', 65), ('titulo', 36), ('subtitulo', 68), ('professor', 48), ('disciplina', 30)])
+    topo_corpo = (213 if cabecalho['avaliacao'] else 160) + min(90, quebras * 12)
+    if instrucoes:
+        topo_corpo += 38 + min(50, len(texto_instrucoes) // 105 * 11)
+    html = render_template('documento_pdf.html', cabecalho=cabecalho, corpo=corpo,
+                           instrucoes=instrucoes, duas_colunas=duas_colunas, topo_corpo=topo_corpo)
     buffer = BytesIO()
-    pisa.CreatePDF(src=html_completo, dest=buffer, encoding='utf-8')
+    resultado = pisa.CreatePDF(src=html, dest=buffer, encoding='utf-8')
+    if resultado.err:
+        raise ValueError('Falha ao montar o PDF.')
     buffer.seek(0)
     return buffer
+
 
 # =====================================================================
 # INICIALIZAÇÃO DO BANCO DE DADOS (SQLite)
@@ -999,6 +1016,7 @@ def init_db():
 
     # Migração segura: adiciona a coluna info_pedagogica se o banco já existia sem ela
     adicionar_coluna(conn, "ALTER TABLE materiais ADD COLUMN info_pedagogica TEXT")
+    adicionar_coluna(conn, "ALTER TABLE materiais ADD COLUMN logo_escola TEXT")
 
     # -----------------------------------------------------------------
     # MIGRAÇÃO v2.0 — BIBLIOTECA 2.0 (pastas)
@@ -2317,6 +2335,15 @@ def dashboard():
     material_id = None
     mensagem_geracao = None
     info_pedagogica = ""
+    logo_escola = ''
+    if request.method == 'POST' and request.form.get('incluir_logo') == '1':
+        arquivo = request.files.get('logo_escola')
+        try:
+            if not arquivo or not arquivo.filename:
+                raise ValueError('Selecione um arquivo para incluir o brasão da escola.')
+            logo_escola = ler_logo_escola(arquivo)
+        except ValueError as erro:
+            mensagem_geracao = str(erro)
 
     pode_gerar = tema or (form_type == 'alfabetizacao' and (nivel_leitura or dificuldades_observadas))
     if request.method == 'POST' and form_type in ('avaliacoes', 'atividades', 'simulados'):
@@ -2387,11 +2414,11 @@ def dashboard():
                 with closing(conectar(DATABASE_PATH)) as conn, conn:
                     cursor = conn.execute(
                         """INSERT INTO materiais
-                           (usuario_email, tipo_modulo, titulo, disciplina, ano, conteudo_html, favorito, criado_em, info_pedagogica)
-                           VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?) RETURNING id""",
+                           (usuario_email, tipo_modulo, titulo, disciplina, ano, conteudo_html, favorito, criado_em, info_pedagogica, logo_escola)
+                           VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?) RETURNING id""",
                         (
                             session.get('user_email', ''), config_modulo['nome'], tema or config_modulo['nome'],
-                            disciplina, ano, conteudo, datetime.now().strftime('%d/%m/%Y %H:%M'), info_pedagogica
+                            disciplina, ano, conteudo, datetime.now().strftime('%d/%m/%Y %H:%M'), info_pedagogica, logo_escola
                         ),
                     )
                     material_id = cursor.fetchone()[0]
@@ -2404,7 +2431,10 @@ def dashboard():
         'dashboard.html',
         form_type=form_type,
         config=config_modulo,
-        conteudo=conteudo,
+        conteudo=estilizar_questoes(conteudo),
+        cabecalho=dados_cabecalho(tema, session.get('user_school'), session.get('user_name'),
+                                  config_modulo['nome'], disciplina, ano, logo_escola),
+        tem_gabarito=bool(BeautifulSoup(info_pedagogica or '', 'html.parser').select_one('.gabarito-tela')),
         mensagem_geracao=mensagem_geracao,
         material_id=material_id,
         info_pedagogica=info_pedagogica,
@@ -2473,13 +2503,21 @@ def exportar_material(material_id, formato):
     nome_arquivo_base = re.sub(r'[^a-zA-Z0-9]+', '_', titulo)[:60] or 'documento'
 
     if formato == 'docx':
-        buffer = gerar_docx(titulo, escola, professor, sanitizar_html_seguro(material['conteudo_html']), material['tipo_modulo'], material['disciplina'], material['ano'])
+        buffer = gerar_docx(titulo, escola, professor, sanitizar_html_seguro(material['conteudo_html']), material['tipo_modulo'], material['disciplina'], material['ano'], material['logo_escola'])
         return send_file(
             buffer, as_attachment=True, download_name=f"{nome_arquivo_base}.docx",
             mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document'
         )
+    elif formato == 'gabarito':
+        gabarito = BeautifulSoup(sanitizar_html_seguro(material['info_pedagogica']) or '', 'html.parser').select_one('.gabarito-tela')
+        if not gabarito or not gabarito.get_text(strip=True):
+            abort(404)
+        cabecalho = dados_cabecalho(titulo, escola, professor, 'Gabarito', material['disciplina'],
+                                    material['ano'], material['logo_escola'])
+        return send_file(_render_documento_pdf(cabecalho, str(gabarito)), mimetype='application/pdf',
+                         download_name=f'{nome_arquivo_base}_gabarito.pdf')
     elif formato == 'pdf':
-        buffer = gerar_pdf(titulo, escola, professor, sanitizar_html_seguro(material['conteudo_html']), material['tipo_modulo'], material['disciplina'], material['ano'])
+        buffer = gerar_pdf(titulo, escola, professor, sanitizar_html_seguro(material['conteudo_html']), material['tipo_modulo'], material['disciplina'], material['ano'], material['logo_escola'])
         return send_file(buffer, as_attachment=True, download_name=f"{nome_arquivo_base}.pdf", mimetype='application/pdf')
     else:
         return redirect(url_for('dashboard'))
@@ -2639,13 +2677,13 @@ def duplicar_material(material_id):
 
     if original:
         cursor.execute('''
-            INSERT INTO materiais (usuario_email, tipo_modulo, titulo, disciplina, ano, conteudo_html, info_pedagogica, favorito, criado_em, pasta_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?) RETURNING id
+            INSERT INTO materiais (usuario_email, tipo_modulo, titulo, disciplina, ano, conteudo_html, info_pedagogica, favorito, criado_em, pasta_id, logo_escola)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?) RETURNING id
         ''', (
             email, original['tipo_modulo'], f"{original['titulo']} (Cópia)",
             original['disciplina'], original['ano'], original['conteudo_html'],
             original['info_pedagogica'], datetime.now().strftime('%d/%m/%Y %H:%M:%S'),
-            original['pasta_id']
+            original['pasta_id'], original['logo_escola']
         ))
         novo_id = cursor.fetchone()[0]
         conn.commit()
@@ -2673,8 +2711,12 @@ def ver_material(material_id):
     material = dict(material)
     for campo in ('conteudo_html', 'info_pedagogica'):
         material[campo] = sanitizar_html_seguro(material[campo])
+    material['conteudo_html'] = estilizar_questoes(material['conteudo_html'])
     return render_template(
         'material.html', material=material,
+        cabecalho=dados_cabecalho(material['titulo'], session.get('user_school'), session.get('user_name'),
+                                  material['tipo_modulo'], material['disciplina'], material['ano'], material['logo_escola']),
+        tem_gabarito=bool(BeautifulSoup(material['info_pedagogica'] or '', 'html.parser').select_one('.gabarito-tela')),
         app_name="Professor IA", name=session.get('user_name', ''), school=session.get('user_school', '')
     )
 

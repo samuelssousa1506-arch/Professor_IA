@@ -69,6 +69,9 @@
             </form>
             <a href="{{ url_for('exportar_material', material_id=material.id, formato='pdf') }}" class="btn btn-outline-danger fw-bold"><i class="fa-solid fa-file-pdf me-1"></i> PDF</a>
             <a href="{{ url_for('exportar_material', material_id=material.id, formato='docx') }}" class="btn btn-outline-primary fw-bold"><i class="fa-solid fa-file-word me-1"></i> Word</a>
+            {% if tem_gabarito %}
+            <a href="{{ url_for('exportar_material', material_id=material.id, formato='gabarito') }}" class="btn btn-outline-secondary btn-sm" target="_blank" rel="noopener">Imprimir só o gabarito</a>
+            {% endif %}
             <button onclick="window.print();" class="btn btn-imprimir-material"><i class="fa-solid fa-print me-1"></i> Imprimir</button>
             <button class="btn btn-editar-material" data-bs-toggle="modal" data-bs-target="#editModal"><i class="fa-solid fa-pen-to-square me-1"></i> Editar Texto</button>
             <form action="{{ url_for('excluir_material', material_id=material.id) }}" method="POST" onsubmit="return confirm('Excluir este material permanentemente?');">
@@ -95,43 +98,9 @@
 
     <div class="tab-content">
     <div class="tab-pane fade show active" id="tab-prova-mat" role="tabpanel">
-    <div class="editor-box">
-        {% if material.tipo_modulo == 'Gerador de Provas' %}
-        <div class="text-center border-bottom pb-3 mb-4">
-            <h4 class="fw-bold mb-1">{{ school }}</h4>
-            <h5 class="fw-bold text-uppercase mb-1" style="letter-spacing: 0.03em;">Avaliação de {{ material.disciplina }}{% if material.ano %} — {{ material.ano }}{% endif %}</h5>
-            <p class="text-muted small mb-2">Professor(a): {{ name }}</p>
-            <div class="row mt-3 text-start small g-2">
-                <div class="col-8"><strong>ALUNO(A):</strong> ____________________________________________________</div>
-                <div class="col-4"><strong>TURMA:</strong> _____________</div>
-                <div class="col-6"><strong>DATA:</strong> ____/____/______</div>
-                <div class="col-6 text-end"><strong>NOTA:</strong> _______________</div>
-            </div>
-        </div>
-        {% elif material.tipo_modulo == 'Simulados' %}
-        <div class="text-center border-bottom pb-3 mb-4">
-            <h4 class="fw-bold mb-1">{{ school }}</h4>
-            <h5 class="fw-bold text-uppercase mb-1" style="letter-spacing: 0.03em;">Simulado de {{ material.disciplina }}{% if material.ano %} — {{ material.ano }}{% endif %}</h5>
-            <p class="text-muted small mb-2">Professor(a): {{ name }}</p>
-            <div class="row mt-3 text-start small g-2">
-                <div class="col-8"><strong>ALUNO(A):</strong> ____________________________________________________</div>
-                <div class="col-4"><strong>TURMA:</strong> _____________</div>
-                <div class="col-6"><strong>DATA:</strong> ____/____/______</div>
-                <div class="col-6 text-end"><strong>PONTUAÇÃO:</strong> ___________</div>
-            </div>
-        </div>
-        {% else %}
-        <div class="text-center border-bottom pb-3 mb-4">
-            <h2 class="fw-bold m-0">{{ material.titulo }}</h2>
-            <p class="text-muted m-0 mt-1">Componente: <strong>{{ material.disciplina }}</strong> | Ano/Série: <strong>{{ material.ano }}</strong> | Tipo: <strong>{{ material.tipo_modulo }}</strong></p>
-            <small class="text-secondary">Gerado via Professor IA em: {{ material.criado_em }}</small>
-            <div class="mt-2">
-                <span class="selo-legal"><i class="fa-solid fa-shield-halved"></i> BNCC · LDB · DCTMA</span>
-            </div>
-        </div>
-        {% endif %}
-
-        <div class="pedagogical-content">
+    <div class="editor-box documento-folha">
+        {% include '_documento_cabecalho.html' %}
+        <div class="pedagogical-content{% if material.tipo_modulo == 'Banco de Atividades' %} documento-corpo-questoes{% endif %}">
             {{ material.conteudo_html | safe }}
         </div>
     </div>

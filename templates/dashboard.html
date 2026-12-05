@@ -414,7 +414,7 @@
         <!-- FORMULÁRIO -->
         <section class="generator-form no-print" aria-labelledby="generator-form-title">
             <h2 id="generator-form-title">Dados do material</h2>
-            <form id="form-geracao" tabindex="-1" action="{{ url_for('dashboard', form_type=form_type) }}" method="POST">
+            <form id="form-geracao" enctype="multipart/form-data" tabindex="-1" action="{{ url_for('dashboard', form_type=form_type) }}" method="POST">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="form_type" value="{{ form_type }}">
 
@@ -729,6 +729,16 @@
                 </div>
                 {% endif %}
 
+                <details class="border rounded-3 p-2 mb-2">
+                    <summary class="fw-semibold small">Brasão da escola (opcional)</summary>
+                    <div class="form-check mt-2">
+                        <input class="form-check-input" type="checkbox" name="incluir_logo" value="1" id="incluir-logo">
+                        <label class="form-check-label" for="incluir-logo">Incluir imagem no cabeçalho</label>
+                    </div>
+                    <label class="form-label small mt-2" for="logo-escola">Imagem em PNG, JPEG ou WebP, até 2 MB</label>
+                    <input type="file" class="form-control form-control-sm" id="logo-escola" name="logo_escola" accept="image/png,image/jpeg,image/webp">
+                </details>
+
                 <button type="submit" id="btn-gerar-submit" class="btn btn-gerar w-100 mt-2">
                     <i class="fa-solid fa-wand-magic-sparkles me-2"></i> {% if form_type == 'duvidas' %}Consultar Expert IA{% else %}Gerar com Inteligência Artificial{% endif %}
                 </button>
@@ -762,6 +772,9 @@
                     <a href="{{ url_for('exportar_material', material_id=material_id, formato='docx') }}" class="btn btn-outline-primary btn-sm fw-bold px-3">
                         <i class="fa-solid fa-file-word me-1"></i> Word
                     </a>
+                    {% if tem_gabarito %}
+                    <a href="{{ url_for('exportar_material', material_id=material_id, formato='gabarito') }}" class="btn btn-outline-secondary btn-sm fw-bold px-3" target="_blank" rel="noopener">Imprimir só o gabarito</a>
+                    {% endif %}
                     {% if form_type in ('atividades', 'avaliacoes', 'simulados') %}
                     <form action="{{ url_for('salvar_banco_questoes') }}" method="POST" class="d-inline">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
@@ -800,43 +813,9 @@
 
             <div class="tab-content">
             <div class="tab-pane fade show active" id="tab-prova" role="tabpanel">
-            <div class="preview-container">
-                {% if form_type == 'avaliacoes' %}
-                <!-- Cabeçalho único de Prova (impressão e tela) -->
-                <div class="text-center mb-4 pb-3 border-bottom">
-                    <h4 class="fw-bold mb-1">{{ school }}</h4>
-                    <h5 class="fw-bold text-uppercase mb-1" style="letter-spacing: 0.03em;">Avaliação de {{ disciplina }}{% if ano %} — {{ ano }}{% endif %}</h5>
-                    <p class="text-muted small mb-2">Professor(a): {{ name }}</p>
-                    <div class="row mt-3 text-start small g-2">
-                        <div class="col-8"><strong>ALUNO(A):</strong> ____________________________________________________</div>
-                        <div class="col-4"><strong>TURMA:</strong> _____________</div>
-                        <div class="col-6"><strong>DATA:</strong> ____/____/______</div>
-                        <div class="col-6 text-end"><strong>NOTA:</strong> _______________</div>
-                    </div>
-                </div>
-                {% elif form_type == 'simulados' %}
-                <!-- Cabeçalho único de Simulado (impressão e tela) -->
-                <div class="text-center mb-4 pb-3 border-bottom">
-                    <h4 class="fw-bold mb-1">{{ school }}</h4>
-                    <h5 class="fw-bold text-uppercase mb-1" style="letter-spacing: 0.03em;">Simulado de {{ disciplina }}{% if ano %} — {{ ano }}{% endif %}</h5>
-                    <p class="text-muted small mb-2">Professor(a): {{ name }} {% if tipo_simulado %}• {{ tipo_simulado }}{% endif %}</p>
-                    <div class="row mt-3 text-start small g-2">
-                        <div class="col-8"><strong>ALUNO(A):</strong> ____________________________________________________</div>
-                        <div class="col-4"><strong>TURMA:</strong> _____________</div>
-                        <div class="col-6"><strong>DATA:</strong> ____/____/______</div>
-                        <div class="col-6 text-end"><strong>PONTUAÇÃO:</strong> ___________</div>
-                    </div>
-                </div>
-                {% elif form_type != 'bimestral' %}
-                <!-- Cabeçalho único institucional (demais documentos) -->
-                <div class="text-center mb-4 pb-3 border-bottom">
-                    <h4 class="fw-bold mb-1">{{ school }}</h4>
-                    <p class="text-muted small mb-0">Documentação Pedagógica • Professor(a): {{ name }}</p>
-                </div>
-                {% endif %}
-
-                <!-- Conteúdo real injetado vindo da IA -->
-                <div class="conteudo-pedagogico-real" id="conteudo-editavel">
+            <div class="preview-container documento-folha">
+                {% include '_documento_cabecalho.html' %}
+                <div class="conteudo-pedagogico-real{% if form_type == 'atividades' %} documento-corpo-questoes{% endif %}" id="conteudo-editavel">
                     {{ conteudo|safe }}
                 </div>
             </div>

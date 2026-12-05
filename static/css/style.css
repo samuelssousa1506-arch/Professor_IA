@@ -462,3 +462,44 @@ body {
     .generation-track::after { animation: generation-wait 1.1s ease-in-out infinite alternate; }
 }
 @keyframes generation-wait { to { transform: translateX(185%); } }
+.documento-folha {
+    --doc-marinho: #17265a;
+    --doc-dourado: #c89b42;
+    --doc-azul-claro: #edf1fb;
+    font-family: Georgia, 'Times New Roman', serif;
+    color: var(--doc-marinho);
+    border-top: 5px solid var(--doc-marinho);
+}
+.documento-cabecalho { border: 1px solid #c89b42; border-radius: 9px; overflow: hidden; margin-bottom: 1rem; break-inside: avoid; }
+.documento-identidade { width: 100%; border-collapse: collapse; table-layout: auto; }
+.documento-identidade td { padding: .6rem; }
+.documento-titulos { text-align: center; overflow-wrap: anywhere; }
+.documento-escola, .documento-subtitulo, .documento-nota { font: 700 .74rem/1.35 Arial, sans-serif; text-transform: uppercase; letter-spacing: .08em; }
+.documento-titulos h1 { font: 700 clamp(1.27rem, 3.2vw, 2rem)/1.15 Georgia, serif; margin: .3rem 0; color: var(--doc-marinho); }
+.documento-escola, .documento-subtitulo { margin: 0; }
+.documento-subtitulo { color: #805b13; }
+.documento-identidade .documento-brasao { width: 82px; text-align: center; }
+.documento-brasao img { width: 64px; height: 64px; object-fit: contain; }
+.documento-nota { width: 78px; vertical-align: top; text-align: center; border-left: 1px solid #c89b42; background: #faf2df; color: #805b13; }
+.documento-ficha { width: 100%; border-top: 2px solid #c89b42; background: var(--doc-azul-claro); }
+.documento-ficha td { padding: .55rem .85rem; font-size: .85rem; overflow-wrap: anywhere; }
+.documento-ficha p { margin: 0; }
+.documento-ficha p + p { border-top: 1px solid #ced8ed; margin-top: .3rem; padding-top: .3rem; }
+.documento-ficha b { font: 700 .66rem Arial, sans-serif; color: #43577c; text-transform: uppercase; }
+.documento-aluno { white-space: nowrap; overflow: hidden; }
+.documento-folha .prova-colunas { column-count: 2; column-gap: 1.45rem; column-rule: 1px solid #b28838; }
+.documento-folha .documento-corpo-questoes { column-count: 2; column-gap: 1.45rem; column-rule: 1px solid #b28838; }
+.documento-folha .questao-item { break-inside: avoid; padding-bottom: .6rem; border-bottom: 1px solid #d2ab5b; margin-bottom: .65rem; font: 11pt/1.45 Georgia, serif; overflow-wrap: anywhere; }
+.documento-numero, .documento-alternativa { display: inline-grid; place-items: center; min-width: 1.55rem; min-height: 1.55rem; padding: 0 .17rem; margin-right: .14rem; border-radius: 50%; border: 2px solid #c89b42; color: #fff; background: #17265a; font: 700 .68rem Arial, sans-serif; }
+.documento-alternativa { min-width: 1.05rem; min-height: 1.05rem; font-size: .57rem; }
+.documento-folha .instrucoes-simulado { border: 0; border-left: 4px solid #c89b42; background: #faf2df; border-radius: 0; }
+.documento-folha h4, .documento-folha h5 { color: #17265a; border-bottom: 1px solid #d2ab5b; padding-bottom: .25rem; }
+.documento-folha .doc-secao-titulo { background: #17265a; color: #fff; border-color: #c89b42; }
+@media screen and (max-width: 575.98px) {
+    .documento-folha .prova-colunas, .documento-folha .documento-corpo-questoes { column-count: 1; }
+    .documento-brasao img { width: 43px; height: 43px; }
+    .documento-identidade .documento-brasao, .documento-nota { width: 49px; padding: .3rem; }
+}
+@media print {
+    .documento-folha { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}

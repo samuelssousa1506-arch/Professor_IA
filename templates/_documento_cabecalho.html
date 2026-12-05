@@ -1,0 +1,24 @@
+<header class="documento-cabecalho">
+    <table class="documento-identidade" role="presentation">
+        <tr>
+            {% if cabecalho.logo %}
+            <td class="documento-brasao"><img src="data:image/png;base64,{{ cabecalho.logo }}" alt="Brasão da escola"></td>
+            {% endif %}
+            <td class="documento-titulos">
+                <p class="documento-escola">{{ cabecalho.escola }}</p>
+                <h1>{{ cabecalho.titulo }}</h1>
+                {% if cabecalho.subtitulo %}<p class="documento-subtitulo">{{ cabecalho.subtitulo }}</p>{% endif %}
+            </td>
+            {% if cabecalho.nota %}<td class="documento-nota">{{ cabecalho.nota }}</td>{% endif %}
+        </tr>
+    </table>
+    <table class="documento-ficha" role="presentation"><tr><td>
+        {% if cabecalho.avaliacao %}<p class="documento-aluno"><b>Aluno(a)</b> __________________________________________________________</p>{% endif %}
+        <p>
+            {% if cabecalho.professor %}<b>Professor(a)</b> {{ cabecalho.professor }}{% endif %}
+            {% if cabecalho.disciplina %} &nbsp; <b>Disciplina</b> {{ cabecalho.disciplina }}{% endif %}
+            {% if cabecalho.ano %} &nbsp; <b>Ano/Série</b> {{ cabecalho.ano }}{% endif %}
+        </p>
+        {% if cabecalho.avaliacao %}<p><b>Data</b> ___ / ___ / ______ &nbsp; <b>Turma</b> __________</p>{% endif %}
+    </td></tr></table>
+</header>
