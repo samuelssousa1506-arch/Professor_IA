@@ -11,6 +11,7 @@
                 {% endfor %}
             </div>
         </details>
+        <a href="{{ url_for('corrigir_avaliacao') }}"{% if atual == 'corrigir_avaliacao' %} aria-current="page"{% endif %}><i class="fa-solid fa-check-double" aria-hidden="true"></i> Corrigir avaliações</a>
         <a href="{{ url_for('biblioteca') }}"{% if atual in ('biblioteca', 'ver_material') %} aria-current="page"{% endif %}><i class="fa-solid fa-book-bookmark" aria-hidden="true"></i> Biblioteca</a>
         <a href="{{ url_for('banco_questoes') }}"{% if atual == 'banco_questoes' %} aria-current="page"{% endif %}><i class="fa-solid fa-list-check" aria-hidden="true"></i> Banco de questões</a>
         {% if session.user_role == 'desenvolvedor' %}

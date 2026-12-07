@@ -14,7 +14,8 @@ from functools import wraps
 from dotenv import load_dotenv
 from io import BytesIO
 from datetime import datetime, timedelta
-from flask import Flask, render_template, request, redirect, url_for, session, send_file, flash, abort
+from flask import Flask, Request, make_response, render_template, request, redirect, url_for, session, send_file, flash, abort
+from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.security import generate_password_hash, check_password_hash
 from jinja2.sandbox import SandboxedEnvironment
 from jinja2 import StrictUndefined, TemplateSyntaxError, UndefinedError
@@ -33,9 +34,22 @@ from bs4 import BeautifulSoup
 
 from persistence import DatabaseError, IntegrityError, adicionar_coluna, conectar
 from documentos_layout import MODULOS_QUESTOES, dados_cabecalho, estilizar_questoes, ler_logo_escola, nome_instituicao
+from correcao import MAX_ENVIO, MAX_PAGINAS, corrigir
+
+
+class RequisicaoProfessor(Request):
+    @property
+    def max_content_length(self):
+        return MAX_ENVIO if self.endpoint == 'corrigir_avaliacao' else super().max_content_length
+
+    def _get_file_stream(self, total_content_length, content_type, filename=None, content_length=None):
+        if self.endpoint == 'corrigir_avaliacao':
+            return BytesIO()
+        return super()._get_file_stream(total_content_length, content_type, filename, content_length)
 
 load_dotenv()
 app = Flask(__name__)
+app.request_class = RequisicaoProfessor
 app.secret_key = os.environ.get('FLASK_SECRET_KEY', '').strip()
 if not app.secret_key:
     raise RuntimeError('Configure FLASK_SECRET_KEY antes de iniciar o Professor IA.')
@@ -59,6 +73,8 @@ def injetar_token_csrf():
 @app.before_request
 def verificar_csrf():
     if request.method == 'POST':
+        if request.endpoint == 'corrigir_avaliacao' and not session.get('logged_in'):
+            return redirect(url_for('login'))
         esperado = session.get('_csrf_token')
         recebido = request.form.get('_csrf_token', '')
         if not esperado or not secrets.compare_digest(esperado.encode(), recebido.encode()):
@@ -2337,6 +2353,45 @@ def inicio():
     )
 
 @app.route('/dashboard', methods=['GET', 'POST'])
+def tela_correcao(criterios='', resultado=None, erro=None, status=200):
+    resposta = make_response(render_template(
+        'corrigir_avaliacao.html', criterios=criterios, resultado=resultado, erro=erro,
+    ), status)
+    resposta.headers['Cache-Control'] = 'no-store'
+    return resposta
+
+
+@app.errorhandler(RequestEntityTooLarge)
+def envio_grande(erro):
+    if request.endpoint == 'corrigir_avaliacao':
+        return tela_correcao(erro='Envie até 4 fotos de no máximo 2 MB cada.', status=413)
+    return erro
+
+
+@app.route('/corrigir-avaliacao', methods=['GET', 'POST'])
+def corrigir_avaliacao():
+    if not session.get('logged_in'):
+        return redirect(url_for('login'))
+    if request.method == 'GET':
+        return tela_correcao()
+    criterios = request.form.get('criterios', '').strip()
+    fotos = [foto for foto in request.files.getlist('fotos') if foto.filename]
+    if not criterios or len(criterios) > 6000 or not 1 <= len(fotos) <= MAX_PAGINAS:
+        return tela_correcao(criterios[:6000], erro='Informe o gabarito e envie de 1 a 4 fotos.', status=400)
+    if request.form.get('anonimizado') != '1':
+        return tela_correcao(criterios, erro='Confirme que retirou os dados pessoais antes do envio.', status=400)
+    chave = limpar_chave_gemini(GEMINI_API_KEY)
+    if not chave:
+        return tela_correcao(criterios, erro='O Gemini ainda não está configurado neste ambiente.', status=503)
+    try:
+        resultado = corrigir(fotos, criterios, chave)
+    except ValueError as erro:
+        return tela_correcao(criterios, erro=str(erro), status=400)
+    except RuntimeError as erro:
+        return tela_correcao(criterios, erro=str(erro), status=503)
+    return tela_correcao(criterios, resultado)
+
+
 @app.route('/gerador', methods=['GET', 'POST'])
 def dashboard():
     if not session.get('logged_in'):

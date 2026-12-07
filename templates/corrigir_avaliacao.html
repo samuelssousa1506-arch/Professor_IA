@@ -1,0 +1,62 @@
+{% extends 'base.html' %}
+{% block title %}Corrigir avaliações · Professor IA{% endblock %}
+{% block content %}
+<div class="studio-page">
+    <header class="studio-heading">
+        <h1>Corrigir avaliações</h1>
+        <p>Use fotos de uma prova respondida e revise a pontuação sugerida.</p>
+        <span class="studio-heading-emblem" aria-hidden="true"><i class="fa-solid fa-check-double"></i></span>
+    </header>
+    {% if erro %}<div class="alert alert-warning" role="alert">{{ erro }}</div>{% endif %}
+    {% if resultado %}
+    <form class="generator-form" id="review-correction">
+        <h2>Revisar correção</h2>
+        <p>Confira os enunciados e a leitura da IA com a prova original. Ajuste os pontos e preencha as questões sinalizadas para baixar o resultado.</p>
+        <div class="studio-questions">
+            {% for item in resultado %}
+            <fieldset class="card-questao studio-question">
+                <legend class="h5" data-questao>Questão {{ item.questao }}</legend>
+                {% if item.revisar %}<p class="alert alert-warning py-2">Revisão necessária</p>{% endif %}
+                <p style="white-space: pre-wrap"><strong>Resposta lida</strong> {{ item.leitura or 'Sem transcrição' }}</p>
+                <p style="white-space: pre-wrap" data-feedback>{{ item.comentario }}</p>
+                <div class="row g-2">
+                    <div class="col-sm-6">
+                        <label for="points-{{ loop.index }}" class="form-label">Pontos atribuídos</label>
+                        <input id="points-{{ loop.index }}" type="number" data-points class="form-control" required min="0" max="{{ item.maximo }}" step=".01" value="{{ item.pontos if item.pontos is not none else '' }}">
+                    </div>
+                    <div class="col-sm-6">
+                        <label for="max-{{ loop.index }}" class="form-label">Valor da questão</label>
+                        <input id="max-{{ loop.index }}" type="number" data-max class="form-control" required min=".01" max="1000" step=".01" value="{{ item.maximo or '' }}">
+                    </div>
+                </div>
+            </fieldset>
+            {% endfor %}
+        </div>
+        <p class="mt-3"><strong>Nota</strong> <output id="correction-total" aria-live="polite"></output></p>
+        <button type="submit" class="btn btn-primary" hidden>Baixar correção revisada</button>
+        <a href="{{ url_for('corrigir_avaliacao') }}" class="btn btn-outline-secondary">Nova correção</a>
+    </form>
+    {% else %}
+    <form class="generator-form studio-editor" method="post" enctype="multipart/form-data" id="submit-correction">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <div class="mb-3">
+            <label for="rubric" class="form-label fw-semibold">Gabarito e critérios de correção</label>
+            <textarea id="rubric" name="criterios" class="form-control" rows="6" maxlength="6000" required placeholder="Ex.: Questão 1 — alternativa C, vale 1 ponto. Questão 2 — vale 2 pontos: 1 pela explicação e 1 pelo exemplo.">{{ criterios }}</textarea>
+        </div>
+        <div class="mb-3">
+            <label for="exam-photos" class="form-label fw-semibold">Fotos da prova na ordem das páginas</label>
+            <input id="exam-photos" name="fotos" type="file" accept="image/jpeg,image/png,image/webp" multiple required class="form-control" aria-describedby="photo-limits">
+            <p id="photo-limits" class="form-text">Até 4 fotos em JPEG, PNG ou WebP, com até 2 MB cada.</p>
+        </div>
+        <p class="small">Antes de enviar, recorte ou cubra nomes, matrículas e outros dados pessoais nas fotos. O Professor IA descarta as imagens após o processamento. O Gemini recebe as fotos para analisar as respostas. <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noopener noreferrer">Termos do Gemini</a>.</p>
+        <div class="form-check mb-3">
+            <input id="exam-anonymous" class="form-check-input" name="anonimizado" value="1" type="checkbox" required>
+            <label for="exam-anonymous" class="form-check-label">Removi os dados pessoais das fotos e dos critérios.</label>
+        </div>
+        <button type="submit" class="btn btn-primary">Enviar para correção</button>
+        <p class="mt-3 mb-0" id="correction-status" role="status" hidden>O Gemini está analisando as fotos. Aguarde nesta página.</p>
+    </form>
+    {% endif %}
+</div>
+<script src="{{ url_for('static', filename='js/correcao.js') }}" defer></script>
+{% endblock %}
