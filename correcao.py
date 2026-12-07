@@ -65,6 +65,7 @@ def corrigir(provas, referencia, chave, revisao=None):
                 )}]},
                 "contents": [{"parts": partes_prova}],
                 "generationConfig": {
+                    "thinkingConfig": {"thinkingLevel": "LOW"},
                     "responseMimeType": "application/json",
                     "responseSchema": {"type": "ARRAY", "items": {
                         "type": "OBJECT", "required": list(campos),
