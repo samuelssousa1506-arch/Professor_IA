@@ -4,50 +4,83 @@
 <div class="studio-page">
     <header class="studio-heading">
         <h1>Corrigir avaliações</h1>
-        <p>Use fotos de uma prova respondida e revise a pontuação sugerida.</p>
+        <p>{{ material[1] if material else "Envie fotos da prova respondida. A IA resolve as questões e compara as respostas." }}</p>
         <span class="studio-heading-emblem" aria-hidden="true"><i class="fa-solid fa-check-double"></i></span>
     </header>
     {% if erro %}<div class="alert alert-warning" role="alert">{{ erro }}</div>{% endif %}
     {% if resultado %}
-    <form class="generator-form" id="review-correction">
-        <h2>Revisar correção</h2>
+    {% for grupo in resultado | groupby('prova') %}
+    <form class="generator-form mb-3" data-review-correction>
+        <h2>Revisar prova {{ grupo.grouper }}</h2>
         <p>Confira os enunciados e a leitura da IA com a prova original. Ajuste os pontos e preencha as questões sinalizadas para baixar o resultado.</p>
         <div class="studio-questions">
-            {% for item in resultado %}
+            {% for item in grupo.list %}
             <fieldset class="card-questao studio-question">
                 <legend class="h5" data-questao>Questão {{ item.questao }}</legend>
-                {% if item.revisar %}<p class="alert alert-warning py-2">Revisão necessária</p>{% endif %}
+                {% if item.revisar %}
+                <p class="alert alert-warning py-2">Revisão necessária</p>
+                {% elif item.pontos == item.maximo %}
+                <p class="fw-semibold text-success">Correta</p>
+                {% elif item.pontos == 0 %}
+                <p class="fw-semibold text-danger">Incorreta</p>
+                {% else %}
+                <p class="fw-semibold">Parcialmente correta</p>
+                {% endif %}
+                <p style="white-space: pre-wrap"><strong>Enunciado</strong> {{ item.enunciado }}</p>
                 <p style="white-space: pre-wrap"><strong>Resposta lida</strong> {{ item.leitura or 'Sem transcrição' }}</p>
+                <p style="white-space: pre-wrap"><strong>Resposta esperada</strong> {{ item.esperada or "Revisar" }}</p>
                 <p style="white-space: pre-wrap" data-feedback>{{ item.comentario }}</p>
                 <div class="row g-2">
                     <div class="col-sm-6">
-                        <label for="points-{{ loop.index }}" class="form-label">Pontos atribuídos</label>
-                        <input id="points-{{ loop.index }}" type="number" data-points class="form-control" required min="0" max="{{ item.maximo }}" step=".01" value="{{ item.pontos if item.pontos is not none else '' }}">
+                        <label for="points-{{ grupo.grouper }}-{{ loop.index }}" class="form-label">Pontos atribuídos</label>
+                        <input id="points-{{ grupo.grouper }}-{{ loop.index }}" type="number" data-points class="form-control" required min="0" max="{{ item.maximo }}" step=".01" value="{{ item.pontos if item.pontos is not none else '' }}">
                     </div>
                     <div class="col-sm-6">
-                        <label for="max-{{ loop.index }}" class="form-label">Valor da questão</label>
-                        <input id="max-{{ loop.index }}" type="number" data-max class="form-control" required min=".01" max="1000" step=".01" value="{{ item.maximo or '' }}">
+                        <label for="max-{{ grupo.grouper }}-{{ loop.index }}" class="form-label">Valor da questão</label>
+                        <input id="max-{{ grupo.grouper }}-{{ loop.index }}" type="number" data-max class="form-control" required min=".01" max="1000" step=".01" value="{{ item.maximo or '' }}">
                     </div>
                 </div>
             </fieldset>
             {% endfor %}
         </div>
-        <p class="mt-3"><strong>Nota</strong> <output id="correction-total" aria-live="polite"></output></p>
+        <p class="mt-3"><strong>Nota</strong> <output data-correction-total aria-live="polite"></output></p>
         <button type="submit" class="btn btn-primary" hidden>Baixar correção revisada</button>
-        <a href="{{ url_for('corrigir_avaliacao') }}" class="btn btn-outline-secondary">Nova correção</a>
+    </form>
+    {% endfor %}
+    <form class="generator-form studio-editor" method="post" id="request-revision">
+        <h2>Pedir revisão à IA</h2>
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="token" value="{{ token }}">
+        <label for="revision-proof" class="form-label">Prova a revisar</label>
+        <select class="form-select mb-3" id="revision-proof" name="prova">
+            {% for grupo in resultado | groupby('prova') %}
+            <option value="{{ grupo.grouper }}">Prova {{ grupo.grouper }}</option>
+            {% endfor %}
+        </select>
+        <label for="revision-note" class="form-label">Qual foi a inconsistência?</label>
+        <textarea class="form-control mb-3" id="revision-note" name="revisao" rows="3" required maxlength="2000" placeholder="Ex.: Na questão 2, a opção marcada foi a letra B."></textarea>
+        <button class="btn btn-primary" type="submit">Revisar com a IA</button>
+        <a class="btn btn-outline-secondary" href="{{ request.path }}{% if material %}?material={{ material[0] }}{% endif %}">Nova correção</a>
+        <p class="mt-3 mb-0" id="revision-status" role="status" hidden>A IA está revisando a prova indicada.</p>
     </form>
     {% else %}
     <form class="generator-form studio-editor" method="post" enctype="multipart/form-data" id="submit-correction">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <div class="mb-3">
-            <label for="rubric" class="form-label fw-semibold">Gabarito e critérios de correção</label>
-            <textarea id="rubric" name="criterios" class="form-control" rows="6" maxlength="6000" required placeholder="Ex.: Questão 1 — alternativa C, vale 1 ponto. Questão 2 — vale 2 pontos: 1 pela explicação e 1 pelo exemplo.">{{ criterios }}</textarea>
-        </div>
-        <div class="mb-3">
-            <label for="exam-photos" class="form-label fw-semibold">Fotos da prova na ordem das páginas</label>
+            <label for="exam-photos" class="form-label fw-semibold">Fotos da prova 1 na ordem das páginas</label>
             <input id="exam-photos" name="fotos" type="file" accept="image/jpeg,image/png,image/webp" multiple required class="form-control" aria-describedby="photo-limits">
-            <p id="photo-limits" class="form-text">Até 4 fotos em JPEG, PNG ou WebP, com até 2 MB cada.</p>
+            <p id="photo-limits" class="form-text">Até 4 fotos no total em JPEG, PNG ou WebP, com até 2 MB cada. Inclua os enunciados e as respostas.</p>
         </div>
+        {% if material %}
+        <details class="studio-school-logo">
+            <summary>Adicionar outras provas respondidas</summary>
+            <p class="form-text">Separe as fotos de cada aluno. Todas devem corresponder a este material da Biblioteca.</p>
+            {% for numero in range(2, 5) %}
+            <label for="exam-photos-{{ numero }}" class="form-label">Fotos da prova {{ numero }}</label>
+            <input id="exam-photos-{{ numero }}" name="fotos_{{ numero }}" type="file" accept="image/jpeg,image/png,image/webp" multiple class="form-control mb-2">
+            {% endfor %}
+        </details>
+        {% endif %}
         <p class="small">Antes de enviar, recorte ou cubra nomes, matrículas e outros dados pessoais nas fotos. O Professor IA descarta as imagens após o processamento. O Gemini recebe as fotos para analisar as respostas. <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noopener noreferrer">Termos do Gemini</a>.</p>
         <div class="form-check mb-3">
             <input id="exam-anonymous" class="form-check-input" name="anonimizado" value="1" type="checkbox" required>

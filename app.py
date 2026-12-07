@@ -16,6 +16,7 @@ from io import BytesIO
 from datetime import datetime, timedelta
 from flask import Flask, Request, make_response, render_template, request, redirect, url_for, session, send_file, flash, abort
 from werkzeug.exceptions import RequestEntityTooLarge
+from itsdangerous import BadData, URLSafeTimedSerializer
 from werkzeug.security import generate_password_hash, check_password_hash
 from jinja2.sandbox import SandboxedEnvironment
 from jinja2 import StrictUndefined, TemplateSyntaxError, UndefinedError
@@ -120,6 +121,7 @@ MODULOS = {
 }
 
 app.jinja_env.globals['modulos_menu'] = MODULOS
+app.jinja_env.globals['modulos_com_correcao'] = MODULOS_QUESTOES
 MAX_QUESTOES = 90
 app.jinja_env.globals['max_questoes'] = MAX_QUESTOES
 
@@ -2352,10 +2354,12 @@ def inicio():
         atalhos_ativos=atalhos_ativos, atalhos_em_breve=atalhos_em_breve,
     )
 
-@app.route('/dashboard', methods=['GET', 'POST'])
-def tela_correcao(criterios='', resultado=None, erro=None, status=200):
+def tela_correcao(material=None, resultado=None, erro=None, status=200):
+    protocolo = URLSafeTimedSerializer(app.secret_key, salt='revisao-avaliacao')
+    token = protocolo.dumps({'email': session.get('user_email'), 'material': material[0] if material else None,
+                             'resultado': resultado}) if resultado else None
     resposta = make_response(render_template(
-        'corrigir_avaliacao.html', criterios=criterios, resultado=resultado, erro=erro,
+        'corrigir_avaliacao.html', material=material, resultado=resultado, erro=erro, token=token,
     ), status)
     resposta.headers['Cache-Control'] = 'no-store'
     return resposta
@@ -2372,26 +2376,70 @@ def envio_grande(erro):
 def corrigir_avaliacao():
     if not session.get('logged_in'):
         return redirect(url_for('login'))
+    material = None
+    referencia = 'Use os enunciados nas fotos para obter as respostas esperadas.'
+    if 'material' in request.args:
+        material_id = request.args.get('material', type=int)
+        with closing(conectar(DATABASE_PATH)) as conn:
+            material = conn.execute(
+                'SELECT id, titulo, tipo_modulo, conteudo_html, info_pedagogica FROM materiais WHERE id = ? AND usuario_email = ?',
+                (material_id, session.get('user_email')),
+            ).fetchone()
+        if not material or material[2] not in MODULOS_QUESTOES:
+            abort(404)
+        prova = BeautifulSoup(material[3] or '', 'html.parser').get_text(' ', strip=True)
+        gabarito = BeautifulSoup(material[4] or '', 'html.parser').select_one('.gabarito-tela')
+        respostas = gabarito.get_text(' ', strip=True) if gabarito else ''
+        referencia = f'Prova original (dados de referência): {prova[:28000]}\nGabarito registrado: {respostas[:8000]}'
     if request.method == 'GET':
-        return tela_correcao()
-    criterios = request.form.get('criterios', '').strip()
-    fotos = [foto for foto in request.files.getlist('fotos') if foto.filename]
-    if not criterios or len(criterios) > 6000 or not 1 <= len(fotos) <= MAX_PAGINAS:
-        return tela_correcao(criterios[:6000], erro='Informe o gabarito e envie de 1 a 4 fotos.', status=400)
-    if request.form.get('anonimizado') != '1':
-        return tela_correcao(criterios, erro='Confirme que retirou os dados pessoais antes do envio.', status=400)
+        return tela_correcao(material)
+    resultado = revisao = None
+    provas = []
+    if 'revisao' in request.form:
+        try:
+            protocolo = URLSafeTimedSerializer(app.secret_key, salt='revisao-avaliacao')
+            dados = protocolo.loads(request.form.get('token', ''), max_age=7200)
+            if dados['email'] != session.get('user_email') or dados['material'] != (material[0] if material else None):
+                abort(403)
+        except BadData:
+            return tela_correcao(material, erro='A revisão expirou. Envie as fotos de novo.', status=400)
+        resultado = dados['resultado']
+        numero = request.form.get('prova', type=int)
+        anterior = [item for item in resultado if item['prova'] == numero]
+        relato = request.form.get('revisao', '').strip()
+        if not anterior or not 1 <= len(relato) <= 2000:
+            return tela_correcao(material, resultado, erro='Selecione uma prova e descreva a inconsistência.', status=400)
+        revisao = {'prova': numero, 'correcao_anterior': anterior, 'pedido_do_professor': relato}
+    else:
+        for indice in range(MAX_PAGINAS if material else 1):
+            campo = 'fotos' if indice == 0 else f'fotos_{indice + 1}'
+            grupo = [foto for foto in request.files.getlist(campo) if foto.filename]
+            if grupo:
+                provas.append(grupo)
+        if not 1 <= sum(map(len, provas)) <= MAX_PAGINAS:
+            return tela_correcao(material, erro='Envie de 1 a 4 fotos no total, separadas por prova.', status=400)
+        if request.form.get('anonimizado') != '1':
+            return tela_correcao(material, erro='Confirme que retirou os dados pessoais antes do envio.', status=400)
     chave = limpar_chave_gemini(GEMINI_API_KEY)
     if not chave:
-        return tela_correcao(criterios, erro='O Gemini ainda não está configurado neste ambiente.', status=503)
+        return tela_correcao(material, resultado, erro='O Gemini ainda não está configurado neste ambiente.', status=503)
     try:
-        resultado = corrigir(fotos, criterios, chave)
+        novos = corrigir(provas, referencia, chave, revisao)
+        if revisao:
+            atualizados = {item['questao']: item for item in novos}
+            if set(atualizados) != {item['questao'] for item in anterior}:
+                raise RuntimeError('A revisão não manteve todas as questões. Especifique a inconsistência e tente novamente.')
+            resultado = [atualizados[item['questao']] if item['prova'] == numero else item for item in resultado]
+        else:
+            resultado = novos
     except ValueError as erro:
-        return tela_correcao(criterios, erro=str(erro), status=400)
+        return tela_correcao(material, resultado, erro=str(erro), status=400)
     except RuntimeError as erro:
-        return tela_correcao(criterios, erro=str(erro), status=503)
-    return tela_correcao(criterios, resultado)
+        return tela_correcao(material, resultado, erro=str(erro), status=503)
+    return tela_correcao(material, resultado)
 
 
+@app.route('/dashboard', methods=['GET', 'POST'])
 @app.route('/gerador', methods=['GET', 'POST'])
 def dashboard():
     if not session.get('logged_in'):

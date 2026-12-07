@@ -1,7 +1,11 @@
-const upload = document.getElementById('submit-correction');
-if (upload) {
+for (const [formId, statusId] of [
+    ['submit-correction', 'correction-status'],
+    ['request-revision', 'revision-status'],
+]) {
+    const upload = document.getElementById(formId);
+    if (!upload) continue;
     const button = upload.querySelector('button[type=submit]');
-    const status = document.getElementById('correction-status');
+    const status = document.getElementById(statusId);
     upload.addEventListener('submit', () => {
         button.disabled = true;
         status.hidden = false;
@@ -12,9 +16,8 @@ if (upload) {
     });
 }
 
-const review = document.getElementById('review-correction');
-if (review) {
-    const total = document.getElementById('correction-total');
+for (const review of document.querySelectorAll('[data-review-correction]')) {
+    const total = review.querySelector('[data-correction-total]');
     const rows = [...review.querySelectorAll('fieldset')].map((row) => ({
         points: row.querySelector('[data-points]'),
         max: row.querySelector('[data-max]'),
@@ -44,7 +47,7 @@ if (review) {
             { type: 'text/plain;charset=utf-8' });
         const link = document.createElement('a');
         link.href = URL.createObjectURL(file);
-        link.download = 'correcao-revisada.txt';
+        link.download = 'correcao-' + review.querySelector('h2').textContent.match(/\d+$/)[0] + '.txt';
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     });
